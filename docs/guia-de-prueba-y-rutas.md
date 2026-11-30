@@ -11,11 +11,12 @@ rutas disponibles y ejemplos de `curl`.
 - **Herramientas de los ejemplos:** `curl` y `jq`.
 
 > Esta guía cubre las funcionalidades implementadas, incluidas la configuración
-> administrativa, el flujo cotizar → confirmar (rama E2) y las transiciones
+> administrativa, el flujo cotizar → confirmar (rama E2), las transiciones
 > `aceptar`/`en-camino`/`iniciar`/`finalizar` con cancelación actor-aware (RF-09 y
-> RF-10). RF-07 (ofertas) y RF-22 (sin candidatos) siguen pendientes por D4; las
-> rutas de tarea pesada del Bloque 7 tampoco existen. `POST /viajes` se conserva
-> como ruta legacy/provisional: para precio dinámico usá `/cotizaciones`.
+> RF-10) y las ofertas con vencimiento y el cierre sin candidatos (RF-07 y
+> RF-22). Las rutas de tarea pesada del Bloque 7 todavía no existen. `POST
+> /viajes` se conserva como ruta legacy/provisional: para precio dinámico usá
+> `/cotizaciones`.
 
 ---
 
@@ -114,11 +115,11 @@ pnpm install
 
 pnpm format:check          # OK
 pnpm lint                  # OK
-pnpm test:unit             # 189 tests, 189 pass, 0 fail
-pnpm test:integration      # 58 tests, 58 pass, 0 fail; 4 suites PG omitidas aquí
+pnpm test:unit             # 214 tests, 214 pass, 0 fail
+pnpm test:integration      # 65 tests, 65 pass, 0 fail; 5 suites PG omitidas aquí
 
 pnpm test:db:up             # levanta compose.test.yaml y migra la base de test
-pnpm test:integration:db    # 48 tests PostgreSQL reales: 48 pass, 0 fail, 0 skipped
+pnpm test:integration:db    # 55 tests PostgreSQL reales: 55 pass, 0 fail, 0 skipped
 pnpm test:db:down           # baja la base de test
 
 pnpm verificar             # 15 OK, 0 fail, 3 omitidos (PM-10, PM-17, PM-18)
@@ -128,9 +129,10 @@ pnpm verificar:postgres     # 16 OK, 0 fail, 2 omitidos (PM-17, PM-18)
 pnpm test:db:down
 ```
 
-Las 4 suites omitidas en `pnpm test:integration` son las que ejecuta
+Las 5 suites omitidas en `pnpm test:integration` son las que ejecuta
 `pnpm test:integration:db`; incluyen 50 aceptaciones concurrentes, las carreras
-nuevas y motivo 500/501 (`tests/integration/postgres/postgres.test.js:634`).
+nuevas, las ofertas con PostgreSQL real y motivo 500/501
+(`tests/integration/postgres/`).
 `TEST_DATABASE_URL` solo sirve para apuntar a una base externa; no fue necesaria
 para esta ejecución con Docker.
 
@@ -158,7 +160,10 @@ Si querés conservar la base efífera para inspeccionarla:
 | `POST` | `/viajes` | `PASAJERO` | `{ origen:{lat,lng}, destino:{lat,lng} }` + header `Idempotency-Key`. Ruta **legacy**: tarifa provisional, sin cotización ni multiplicador. |
 | `GET` | `/viajes/disponibles` | `CHOFER` habilitado y disponible | Lista viajes `SOLICITADO`. |
 | `GET` | `/viajes/:id` | Participantes, `ADMINISTRADOR` u `OPERADOR_SOPORTE` | Detalle del viaje. |
-| `POST` | `/viajes/:id/aceptar` | `CHOFER` habilitado y disponible | Sin cuerpo; `SOLICITADO → ASIGNADO`. |
+| `POST` | `/viajes/:id/aceptar` | `CHOFER` habilitado y disponible | Sin cuerpo; `SOLICITADO → ASIGNADO`. Si el chofer tiene oferta, la marca `ACEPTADA`; si venció, responde `410 OFERTA_VENCIDA`. |
+| `GET` | `/ofertas` | `CHOFER` | Lista las ofertas propias; `?estado=` (por defecto `PENDIENTE`). |
+| `POST` | `/ofertas/:id/aceptar` | Chofer destinatario | Sin cuerpo; asigna el viaje y marca la oferta `ACEPTADA`. |
+| `POST` | `/ofertas/:id/rechazar` | Chofer destinatario | Sin cuerpo; marca `RECHAZADA` y avanza al siguiente candidato. |
 | `POST` | `/viajes/:id/en-camino` | Chofer asignado | Sin cuerpo; `ASIGNADO → CHOFER_EN_CAMINO`. |
 | `POST` | `/viajes/:id/iniciar` | Chofer asignado | Sin cuerpo; `CHOFER_EN_CAMINO → EN_CURSO`, fija `iniciadoEn`. |
 | `POST` | `/viajes/:id/finalizar` | Chofer asignado | Sin cuerpo + header `Idempotency-Key`; solo desde `EN_CURSO`. |
@@ -180,14 +185,16 @@ Si querés conservar la base efífera para inspeccionarla:
 | `PATCH` | `/admin/configuracion/reglas/:id` | `ADMINISTRADOR` | Edita solo borradores. |
 | `POST` | `/admin/configuracion/reglas/:id/publicar` | `ADMINISTRADOR` | Cuerpo opcional `{ motivo }`. |
 
-El `GET /ready` informa los chequeos `zonas`, `tarifas`, `reglas` y
-`cotizaciones` además de la base y el reloj. Configuración y cotizaciones son de
-acceso exclusivo del administrador y del pasajero respectivamente; el
-`OPERADOR_SOPORTE` **no** puede leer `/admin/configuracion/**`.
+El `GET /ready` informa los chequeos `zonas`, `tarifas`, `reglas`,
+`cotizaciones` y `ofertas` además de la base y el reloj. Configuración y
+cotizaciones son de acceso exclusivo del administrador y del pasajero
+respectivamente; el `OPERADOR_SOPORTE` **no** puede leer
+`/admin/configuracion/**`.
 
 El registro y las operaciones costosas tienen rate limit propio. El contador
 «de viajes» es compartido por `POST /viajes`, aceptar, `en-camino`, `iniciar`,
-finalizar, cancelar, `POST /cotizaciones`, confirmar y las escrituras de
+finalizar, cancelar, `POST /cotizaciones`, confirmar, las rutas de ofertas
+(`GET /ofertas` no consume cupo; aceptar y rechazar sí) y las escrituras de
 configuración. Las respuestas incluyen `RateLimit-Limit`, `RateLimit-Remaining`
 y `RateLimit-Reset`; al superar el límite, `429` agrega `Retry-After`.
 
@@ -595,6 +602,120 @@ curl -s "$BASE/cotizaciones" \
   -H "authorization: Bearer $TOKEN_PASAJERO" | jq
 ```
 
+### 6.10 Ofertas con vencimiento y cierre sin candidatos (RF-07 / RF-22)
+
+Para ver el vencimiento sin esperar 30 segundos, levantá la app con plazos
+cortos. Si usás Docker, agregá estas variables al `.env` y reiniciá el
+contenedor; si usás ejecución local:
+
+```bash
+ADAPTERS_MODE=fake \
+OFERTA_VIGENCIA_MS=3000 \
+OFERTA_BUSQUEDA_TOTAL_MS=12000 \
+OFERTA_BARRIDO_MS=500 \
+pnpm dev
+```
+
+Cargá el seed (`pnpm db:seed`) y logueate con los dos choferes de prueba. El seed
+los deja habilitados, disponibles y con ubicación vigente:
+
+```bash
+TOKEN_CHOFER1=$(curl -s -X POST "$BASE/auth/login" \
+  -H 'content-type: application/json' \
+  -d '{"email":"chofer1@prog4.test","contrasena":"Chofer1234!"}' | jq -r '.token')
+
+TOKEN_CHOFER2=$(curl -s -X POST "$BASE/auth/login" \
+  -H 'content-type: application/json' \
+  -d '{"email":"chofer2@prog4.test","contrasena":"Chofer1234!"}' | jq -r '.token')
+```
+
+El pasajero crea un viaje; el servidor dispara la búsqueda y ofrece al candidato
+más cercano:
+
+```bash
+VIAJE=$(curl -s -X POST "$BASE/viajes" \
+  -H "authorization: Bearer $TOKEN_PASAJERO" \
+  -H 'content-type: application/json' \
+  -H 'Idempotency-Key: oferta-manual-1' \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.6083,"lng":-58.3712}}')
+VIAJE_ID=$(echo "$VIAJE" | jq -r '.viaje.id')
+
+# El primer chofer ve su oferta PENDIENTE con el resumen del viaje.
+curl -s "$BASE/ofertas" -H "authorization: Bearer $TOKEN_CHOFER1" | jq
+
+# El segundo chofer todavía no ve nada.
+curl -s "$BASE/ofertas" -H "authorization: Bearer $TOKEN_CHOFER2" | jq
+```
+
+**Camino A: el chofer acepta.**
+
+```bash
+OFERTA_ID=$(curl -s "$BASE/ofertas" -H "authorization: Bearer $TOKEN_CHOFER1" \
+  | jq -r '.ofertas[0].id')
+
+curl -s -X POST "$BASE/ofertas/$OFERTA_ID/aceptar" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" | jq
+
+# El viaje queda ASIGNADO y el chofer OCUPADO.
+curl -s "$BASE/viajes/$VIAJE_ID" -H "authorization: Bearer $TOKEN_PASAJERO" | jq
+curl -s "$BASE/choferes/yo" -H "authorization: Bearer $TOKEN_CHOFER1" | jq
+```
+
+**Camino B: nadie responde; el servidor vence la oferta y pasa al siguiente.**
+
+```bash
+# Crear otro viaje y esperar más que OFERTA_VIGENCIA_MS sin tocar nada.
+VIAJE2=$(curl -s -X POST "$BASE/viajes" \
+  -H "authorization: Bearer $TOKEN_PASAJERO" \
+  -H 'content-type: application/json' \
+  -H 'Idempotency-Key: oferta-manual-2' \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.6083,"lng":-58.3712}}')
+VIAJE2_ID=$(echo "$VIAJE2" | jq -r '.viaje.id')
+
+sleep 4
+
+# La oferta del primer chofer figura VENCIDA y el segundo ya tiene una PENDIENTE.
+curl -s "$BASE/ofertas?estado=VENCIDA" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" | jq
+curl -s "$BASE/ofertas" -H "authorization: Bearer $TOKEN_CHOFER2" | jq
+```
+
+**Camino C: se agotan los candidatos o vence la última oferta (RF-22).**
+
+Dejá pasar `OFERTA_BUSQUEDA_TOTAL_MS` sin que nadie acepte. El barrido cierra el
+viaje:
+
+```bash
+sleep 12
+curl -s "$BASE/viajes/$VIAJE2_ID" \
+  -H "authorization: Bearer $TOKEN_PASAJERO" | jq '.viaje | {estado, cerradoEn, choferId}'
+```
+
+Esperado: `estado: "SIN_CHOFERES_DISPONIBLES"`, `cerradoEn` no nulo y
+`choferId: null`. Si el viaje ya había recibido ofertas y se agotaron los
+candidatos, el cierre es inmediato, sin esperar el plazo total.
+
+La ruta directa sigue funcionando y es coherente con las ofertas: si el chofer
+tiene una oferta pendiente y vigente, `POST /viajes/$VIAJE_ID/aceptar` la marca
+`ACEPTADA`; si venció, responde `410 OFERTA_VENCIDA` y avanza al siguiente; si no
+tiene oferta, acepta el viaje y anula las ofertas pendientes de otros choferes.
+
+```bash
+# Tercer viaje: como chofer1 está ocupado, la oferta va a chofer2.
+VIAJE3=$(curl -s -X POST "$BASE/viajes" \
+  -H "authorization: Bearer $TOKEN_PASAJERO" \
+  -H 'content-type: application/json' \
+  -H 'Idempotency-Key: oferta-manual-3' \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.6083,"lng":-58.3712}}')
+VIAJE3_ID=$(echo "$VIAJE3" | jq -r '.viaje.id')
+
+curl -s -X POST "$BASE/viajes/$VIAJE3_ID/aceptar" \
+  -H "authorization: Bearer $TOKEN_CHOFER2" | jq
+```
+
+Para PostgreSQL real, el flujo es el mismo: `pnpm test:db:up`, arrancá la app con
+`ADAPTERS_MODE=postgres`, ejecutá `pnpm db:seed` y repetí los `curl`.
+
 ---
 
 ## 7. Códigos de respuesta esperados
@@ -606,7 +727,10 @@ curl -s "$BASE/cotizaciones" \
 | Crear viaje nuevo (`POST /viajes`) | `201` |
 | Cotizar | `201`; `422 FUERA_DE_COBERTURA` si el origen no está en una zona activa |
 | Confirmar cotización | `201`; `200` + `Idempotency-Replayed: true` en el replay |
-| Aceptar viaje | `200`; `409` si el viaje ya no está `SOLICITADO` o el chofer está ocupado |
+| Aceptar viaje | `200`; `409` si el viaje ya no está `SOLICITADO` o el chofer está ocupado; `410 OFERTA_VENCIDA` si su oferta venció |
+| Listar ofertas | `200`; `403` si el rol no es `CHOFER`; `400` si `estado` es inválido |
+| Aceptar o rechazar oferta | `200`; `403` si no es el destinatario; `404` si no existe; `409 OFERTA_NO_PENDIENTE`; `410 OFERTA_VENCIDA` |
+| Viaje sin candidatos (RF-22) | El viaje queda `SIN_CHOFERES_DISPONIBLES` con `cerradoEn` no nulo |
 | Marcar en camino | `200`; `409` si el origen no es `ASIGNADO` |
 | Iniciar viaje | `200`; `409` si el origen no es `CHOFER_EN_CAMINO` |
 | Finalizar y cobrar | `200`; `409` si el origen no es `EN_CURSO`; `403` si el chofer no es el asignado |

@@ -318,7 +318,7 @@ El estado efectivo es el que resulta de comparar con `ahora`: una cotización `V
 | `orden` | Entero | Sí | Número de intento dentro del viaje. |
 | `estado` | Enumeración | Sí | `PENDIENTE`, `ACEPTADA`, `RECHAZADA`, `VENCIDA` o `ANULADA`. Ver §6.2. |
 | `creadaEn` | Instante | Sí | Momento en que se ofreció. |
-| `venceEn` | Instante | Sí | `creadaEn` más el plazo de la oferta («valor inicial a configurar»). **Exclusivo**: se puede aceptar solo si `ahora` es menor que `venceEn`. |
+| `venceEn` | Instante | Sí | `creadaEn` más el plazo de la oferta (`OFERTA_VIGENCIA_MS`, 30 s por defecto). **Exclusivo**: se puede aceptar solo si `ahora` es menor que `venceEn`. |
 | `respondidaEn` | Instante | No | Cuándo cambió de `PENDIENTE` a otro estado. |
 
 ### 4.12 CobroSimulado
@@ -431,7 +431,14 @@ Decisiones de este modelo, a confirmar en la revisión:
 
 **Terminales:** `ACEPTADA`, `RECHAZADA`, `VENCIDA` y `ANULADA`. Una oferta `ACEPTADA` queda así aunque el viaje se cancele después: registra un hecho.
 
-Cuántas ofertas `PENDIENTE` puede tener un viaje a la vez (una por vez o varias en paralelo) es configurable y lo decide el ADR de asignación (Q5). **Todas las garantías de este documento valen en ambos casos.**
+**Decisión Q5 (implementada en E3 · RF-07/RF-22):** se ofrece a **un chofer por
+vez**: como máximo hay una oferta `PENDIENTE` por viaje, reforzado con un índice
+único parcial en la base. La oferta dura `OFERTA_VIGENCIA_MS` (30 s por
+defecto). Un barrido del servidor (`OFERTA_BARRIDO_MS`, 5 s por defecto) vence
+las ofertas que cumplieron su plazo y avanza al siguiente candidato, aunque el
+cliente esté cerrado. Un viaje que nunca tuvo ofertas se reintenta hasta
+`OFERTA_BUSQUEDA_TOTAL_MS` (120 s por defecto); si ya tuvo ofertas y se agotan
+los candidatos, pasa de inmediato a `SIN_CHOFERES_DISPONIBLES` (RF-22).
 
 ### 6.3 Cotización
 
@@ -786,7 +793,7 @@ La condición `viajeActivoId = :v` del paso 3 hace que liberar sea idempotente y
 - El proceso de vencimiento pisando una oferta `ACEPTADA`.
 - Una oferta que quede `PENDIENTE` después de `venceEn` sin que se la pueda vencer (el viaje no puede quedar esperando indefinidamente, RF-22).
 
-**Recurso que se bloquea o condición atómica (propuesta).** Las dos escrituras son condicionales sobre la **misma fila de Oferta**:
+**Recurso que se bloquea o condición atómica (implementada).** Las dos escrituras son condicionales sobre la **misma fila de Oferta**:
 
 ```text
 Aceptar:  ... DONDE id = :o Y estado = PENDIENTE Y venceEn > :ahora
@@ -795,6 +802,11 @@ Vencer:   ACTUALIZAR Oferta CAMBIAR estado = VENCIDA
 ```
 
 Se serializan en esa fila: la segunda ve la oferta ya no `PENDIENTE`. Vencer toca **un solo recurso**, así que no puede participar de un interbloqueo; la consecuencia (siguiente candidato o `SIN_CHOFERES_DISPONIBLES`) se decide en una operación posterior que bloquea Viaje y luego Ofertas.
+
+En el código, `aceptar-viaje.js` y `aceptar-oferta.js` bloquean **viaje → oferta
+→ chofer**; `rechazar-oferta.js` bloquea **viaje → oferta**. El barrido vence las
+ofertas en una transacción propia y después avanza cada viaje en otra, para no
+ampliar el rango de bloqueo.
 
 **Test.** `aceptar-contra-vencimiento-de-oferta` (RF-07). Usa un `Reloj` controlado: acepta con `ahora` justo antes y justo en `venceEn`, con y sin que corra el proceso de vencimiento, y fuerza ambos órdenes con el decorador de pausa. Verifica el estado final de la oferta, del viaje y del chofer, y que el vencimiento ocurre sin cliente conectado.
 
@@ -1149,7 +1161,7 @@ sequenceDiagram
 | Q2 | Mecanismo geográfico: criterio de pertenencia a zona, búsqueda de choferes cercanos, qué pasa con un origen fuera de toda zona. | `zonaDe(punto)` devuelve una zona activa o ninguna. Sin zona, se rechaza la cotización (`FUERA_DE_COBERTURA`). | E3 · ADR de búsqueda geográfica y RF-06 |
 | Q3 | Cómo se cuentan las **solicitudes** y los **choferes disponibles** por zona, y en qué ventana de tiempo. Si el multiplicador se recalcula periódicamente o al cotizar. | La cotización guarda los dos números usados, así que el cálculo se reproduce sin saber cómo se contó. | E2 · ADR de precio dinámico y cotización, y RF-16 |
 | Q4 | Cuánto dura una cotización. Si el estado `VENCIDA` se persiste con un proceso o solo se evalúa al leer. | El estado efectivo se calcula siempre con `ahora`. | E2 · ADR de precio dinámico y cotización |
-| Q5 | Cuánto dura una oferta. Si se ofrece a un chofer por vez o a varios en paralelo. Plazo total de búsqueda antes de `SIN_CHOFERES_DISPONIBLES`. | Todas las garantías valen con una o con varias ofertas pendientes. | E3 · ADR de asignación y cancelación, RF-07 y RF-22 |
+| Q5 | Cuánto dura una oferta. Si se ofrece a un chofer por vez o a varios en paralelo. Plazo total de búsqueda antes de `SIN_CHOFERES_DISPONIBLES`. | **Resuelta en E3:** una oferta `PENDIENTE` por vez; `OFERTA_VIGENCIA_MS` 30 s, `OFERTA_BUSQUEDA_TOTAL_MS` 120 s y barrido cada 5 s (§6.2, §9.5). | E3 · RF-07 + RF-22 |
 | Q6 | Orden de bloqueo global, nivel de aislamiento y mecanismo atómico definitivo (bloqueo de fila o escritura condicional). | El orden y las escrituras condicionales de la sección 9.1. | E3 · ADR de asignación y cancelación |
 | Q7 | Autenticación (JWT o sesiones), algoritmo de hash, y quién crea las cuentas de operador y administrador. | `credencial` es un hash. Las cuentas de operador y administrador las crea un administrador. | E0 · ADR de autenticación y permisos |
 | Q8 | Política de idempotencia: qué operaciones **exigen** clave, cuánto se recuerda, cómo se maneja un efecto fuera de la operación atómica. | Exigir clave al confirmar una cotización. Aceptar, cancelar y cobrar son idempotentes por su clave natural. | E1 · Política de idempotencia |

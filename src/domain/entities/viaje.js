@@ -376,6 +376,24 @@ export class Viaje {
     });
   }
 
+  /**
+   * Cierra el viaje porque la búsqueda terminó sin choferes disponibles
+   * (RF-22). Solo aplica a un viaje solicitado y sin chofer.
+   */
+  marcarSinChoferesDisponibles(ahora) {
+    if (this.#estado !== ESTADOS_VIAJE.SOLICITADO || this.#choferId !== null) {
+      throw new ErrorDeDominio(
+        'TRANSICION_INVALIDA',
+        'Solo un viaje solicitado puede cerrarse sin choferes disponibles.',
+      );
+    }
+
+    return this.#copia({
+      estado: ESTADOS_VIAJE.SIN_CHOFERES_DISPONIBLES,
+      cerradoEn: validarFecha(ahora, 'La fecha de cierre no es válida.'),
+    });
+  }
+
   /** Cancela el viaje por decisión de su pasajero. */
   cancelarPorPasajero(ahora, motivo) {
     if (

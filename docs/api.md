@@ -2,7 +2,7 @@
 
 > **Grupo 7 · Programación IV (UTN)** · Tarjeta «E0 · Contrato de API y permisos»
 >
-> **Estado:** este contrato incluye la configuración administrativa y el flujo de cotización de la rama E2 (§5.2 y §5.3), y las transiciones de viaje de RF-09/RF-10 (§4.4 y §5.6). Los endpoints **existentes** están documentados tal como funcionan hoy; los **propuestos** todavía no existen y están marcados «Propuesto — tarjeta X». En particular, las ofertas con vencimiento (RF-07, §5.5) y el cierre por falta de candidatos (RF-22) siguen pendientes por decisión D4.
+> **Estado:** este contrato incluye la configuración administrativa y el flujo de cotización de la rama E2 (§5.2 y §5.3), las transiciones de viaje de RF-09/RF-10 (§4.4 y §5.6) y las ofertas con vencimiento y el cierre por falta de candidatos de RF-07/RF-22 (§5.5). Los endpoints **existentes** están documentados tal como funcionan hoy; los **propuestos** todavía no existen y están marcados «Propuesto — tarjeta X».
 >
 > **Alcance:** variante de **precio dinámico**. No hay flotas, cupos ni administradores de flota.
 
@@ -151,7 +151,7 @@ Todavía **no** están en `error-mapping.js`. La tarjeta que los use debe agrega
 | `POST /cotizaciones/{id}/confirmar` | Sí. Alcance `cotizacion:confirmar:<pasajeroId>`, huella de `cotizacionId` + `pasajeroId`. | Implementado — tarjeta E2 · RF-17 + RF-18 + RF-19 |
 | Cobro simulado | Ya existe: se ejecuta dentro de `POST /viajes/{id}/finalizar`, protegido por su clave y por `viaje_id` único en `cobros_simulados` (§4.4). | Implementado |
 | Cancelar, `en-camino`, `iniciar` y finalizar sin clave | No. Repetirlas no duplica efectos: la segunda recibe `TRANSICION_INVALIDA` (o el replay de la clave en `finalizar`). | Implementado para las transiciones (§4.4) |
-| Aceptar o rechazar oferta | No. Serán idempotentes por su clave natural (`OFERTA_NO_PENDIENTE`). | Propuesto — tarjeta E3, pendiente por D4 |
+| Aceptar o rechazar oferta | No. Son idempotentes por su clave natural (`OFERTA_NO_PENDIENTE`). | Implementado — tarjeta E3 · RF-07 + RF-22 |
 | Cotizar | No. Cada cotización es una foto nueva y no tiene efectos sobre otros recursos. | Implementado |
 
 Confirmar no recibe importes del cliente: la huella protege la identidad de la cotización y el pasajero, y la respuesta guardada contiene el viaje con el precio ya fijado. En todas las operaciones con clave se mantienen las mismas reglas de §3.1 (alcance por usuario, huella, misma transacción, `Idempotency-Replayed`).
@@ -515,7 +515,7 @@ Forma del viaje en todas las respuestas:
 | `precioFijadoCentavos` | Precio fijado al crear el viaje. Al confirmar una cotización se **copia** de ella; `POST /viajes` sigue usando la tarifa provisional por distancia (§8, D1). |
 | `cotizacionId`, `multiplicadorFijado` | Cotización de origen y multiplicador copiado al confirmar (ADR-0005). Son `null` y `"1.0000"` en los viajes creados con `POST /viajes`. |
 | `choferId` | Chofer asignado o `null`. Se conserva como historial si el viaje se cancela. |
-| `estado` | Alcanzables por la API: `SOLICITADO`, `ASIGNADO`, `CHOFER_EN_CAMINO`, `EN_CURSO`, `FINALIZADO`, `CANCELADO_POR_PASAJERO`, `CANCELADO_POR_CHOFER` y `CANCELADO_POR_SOPORTE`. `SIN_CHOFERES_DISPONIBLES` sigue sin productor (RF-22). |
+| `estado` | Alcanzables por la API: `SOLICITADO`, `ASIGNADO`, `CHOFER_EN_CAMINO`, `EN_CURSO`, `FINALIZADO`, `CANCELADO_POR_PASAJERO`, `CANCELADO_POR_CHOFER`, `CANCELADO_POR_SOPORTE` (RF-15) y `SIN_CHOFERES_DISPONIBLES` (RF-22). Los nueve estados tienen productor. |
 | `solicitadoEn`, `asignadoEn`, `iniciadoEn`, `cerradoEn` | Instantes de cada etapa. `iniciadoEn` se fija al `iniciar` y se conserva en `FINALIZADO`; es `null` en los estados previos. |
 | `canceladoPorId`, `motivoCancelacion` | Autor y motivo de la cancelación. |
 
@@ -1004,12 +1004,12 @@ Cualquier método o ruta no declarados responde:
 
 ## 5. Endpoints propuestos
 
-Los bloques §5.2 y §5.3 ya están **implementados** en la rama E2 y §5.6 quedó
-**implementado** con RF-09/RF-10; el resto sigue propuesto (RF-07, RF-22, E4 y
-E5). Cada tarjeta puede ajustar nombres o campos, pero cualquier cambio se
-refleja aquí en el mismo PR. Valen las convenciones de §1: esquemas estrictos,
-sin importes del cliente, montos en centavos, multiplicador como texto, fechas en
-UTC.
+Los bloques §5.2 y §5.3 ya están **implementados** en la rama E2, §5.5 quedó
+**implementado** con RF-07/RF-22 y §5.6 con RF-09/RF-10; el resto sigue
+propuesto (E4 y E5). Cada tarjeta puede ajustar nombres o campos, pero cualquier
+cambio se refleja aquí en el mismo PR. Valen las convenciones de §1: esquemas
+estrictos, sin importes del cliente, montos en centavos, multiplicador como
+texto, fechas en UTC.
 
 ### 5.1 Cuentas del personal
 
@@ -1187,7 +1187,8 @@ Ningún importe ni multiplicador lo envía el cliente.
   un `UPDATE` condicional sobre `estado = 'VIGENTE' AND vence_en > ahora`, en una
   sola transacción. `precioFijadoCentavos` y `multiplicadorFijado` se **copian de
   la cotización**: el pasajero paga exactamente el precio que vio, aunque la
-  demanda haya cambiado. No dispara ofertas: eso queda para E3.
+  demanda haya cambiado. Dispara la búsqueda de ofertas después de confirmar la
+  transacción (E3 · RF-07); si esa búsqueda falla, el barrido la retoma.
 - **Cuerpo:** vacío. La ruta no valida campos adicionales; el precio nunca se
   toma del cliente.
 - **Éxito:** `201 Created`
@@ -1247,7 +1248,14 @@ Cuando el chofer tenga un viaje activo, `PUT /choferes/yo/ubicacion` también ag
 
 ### 5.5 Ofertas y asignación
 
-Todas: **Propuesto — tarjeta E3 · ofertas y asignación**. Reemplazan a `GET /viajes/disponibles` y `POST /viajes/{id}/aceptar` (§8, D2).
+Todas: **implementadas en E3 · RF-07 + RF-22**. La búsqueda es **secuencial**:
+cada viaje tiene como máximo una oferta `PENDIENTE` a la vez; al rechazarla o
+vencerla, el servidor ofrece al siguiente candidato. El vencimiento corre en el
+servidor mediante un barrido periódico (`OFERTA_BARRIDO_MS`), aunque el cliente
+esté cerrado. Si no quedan candidatos o vence la última oferta, el viaje pasa a
+`SIN_CHOFERES_DISPONIBLES` (RF-22). El flujo directo
+`GET /viajes/disponibles` + `POST /viajes/{id}/aceptar` se conserva y es
+coherente con las ofertas (§8, D2).
 
 Los candidatos de cada oferta salen del puerto `BuscadorDeChoferesCercanos`, **ya implementado** con PostGIS (RF-06): devuelve hasta `BUSQUEDA_MAX_CANDIDATOS` (10) choferes elegibles dentro de `BUSQUEDA_RADIO_M` (5000 m), del más cercano al más lejano. Medición en `docs/mediciones.md` §1.
 
@@ -1275,16 +1283,22 @@ Forma de la oferta:
 
 El resumen `viaje` no incluye datos personales del pasajero.
 
+`venceEn` se fija con `OFERTA_VIGENCIA_MS` (30 s por defecto). Un viaje que
+nunca tuvo ofertas se reintenta hasta `OFERTA_BUSQUEDA_TOTAL_MS` (120 s por
+defecto) antes de cerrarse; si ya tuvo ofertas y se agotan los candidatos, se
+cierra de inmediato. Al arrancar se valida que
+`OFERTA_BUSQUEDA_TOTAL_MS >= OFERTA_VIGENCIA_MS`.
+
 #### `GET /ofertas`
 
 - **Roles:** `CHOFER` (solo las propias).
 - **Parámetros de consulta:** `estado` (por defecto `PENDIENTE`).
-- **Éxito:** `200 OK` con `{ "ofertas": [ … ] }`. Las ofertas con `ahora ≥ venceEn` se informan como `VENCIDA` aunque el proceso de vencimiento no haya corrido.
+- **Éxito:** `200 OK` con `{ "ofertas": [ … ] }`. Las ofertas con `ahora ≥ venceEn` se informan como `VENCIDA` aunque el proceso de vencimiento no haya corrido. El parámetro `estado` filtra por el estado **persistido**: el listado por defecto (`PENDIENTE`) incluye ofertas vencidas con `estado: "VENCIDA"`, mientras que `estado=VENCIDA` solo devuelve las ya persistidas por el barrido. En todos los casos el campo `estado` de la respuesta es el estado efectivo.
 
 #### `POST /ofertas/{id}/aceptar`
 
 - **Roles:** `CHOFER`. Por recurso: solo el **destinatario** de la oferta.
-- **Descripción:** acepta la oferta y asigna el viaje, en una transacción con orden de bloqueo viaje → oferta → chofer (ADR-0004). Las demás ofertas del viaje pasan a `ANULADA`.
+- **Descripción:** acepta la oferta y asigna el viaje, en una transacción con orden de bloqueo viaje → oferta → chofer (ADR-0004). La oferta pasa a `ACEPTADA`; las ofertas pendientes restantes del viaje, si las hubiera, pasan a `ANULADA` (o a `VENCIDA` si su plazo ya terminó).
 - **Cuerpo:** ninguno.
 - **Éxito:** `200 OK` con `{ "oferta": { …, "estado": "ACEPTADA" }, "viaje": { …, "estado": "ASIGNADO" } }`.
 - **Errores:**
@@ -1359,9 +1373,9 @@ actuales; el caso de uso decide según el vínculo con el viaje, no según el ro
 En todos los casos el chofer se libera en la misma transacción y se
 conserva `choferId` como historial. `motivo` se valida en HTTP y dominio; la
 base exige no nulo en cancelados y `VARCHAR(500)`, pero no valida el vacío.
-Cuando RF-07 se implemente, las ofertas pendientes pasarán a `ANULADA`; hoy no
-hay tabla de ofertas. Errores: `400 DATOS_INVALIDOS`, `403 NO_AUTORIZADO`,
-`404 NO_ENCONTRADO`, `409 TRANSICION_INVALIDA`.
+Las ofertas pendientes pasan a `ANULADA` (o a `VENCIDA` si su plazo ya había
+terminado) en la misma transacción. Errores: `400 DATOS_INVALIDOS`,
+`403 NO_AUTORIZADO`, `404 NO_ENCONTRADO`, `409 TRANSICION_INVALIDA`.
 
 ### 5.7 Ubicación del viaje y tiempo real
 
@@ -1501,8 +1515,8 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | `GET`, `PUT /choferes/yo/vehiculo` | ✗ | propio | ✗ | ✗ | ✗ |
 | *`GET /choferes/{usuarioId}`* | ✗ | ✗ | ✓ | ✓ | ✗ |
 | `PUT /choferes/yo/ubicacion` | ✗ | propio (habilitado) | ✗ | ✗ | ✗ |
-| *`GET /ofertas`* | ✗ | propio | ✗ | ✗ | ✗ |
-| *`POST /ofertas/{id}/aceptar`, `…/rechazar`* | ✗ | propio (destinatario) | ✗ | ✗ | ✗ |
+| `GET /ofertas` | ✗ | propio | ✗ | ✗ | ✗ |
+| `POST /ofertas/{id}/aceptar`, `…/rechazar` | ✗ | propio (destinatario) | ✗ | ✗ | ✗ |
 | *`GET /viajes/{id}/ubicacion`, `…/recorrido`* | propio (activo) | propio (asignado, activo) | ✗ | ✗ | ✗ |
 | *Canal de tiempo real* | propio | propio | ✗ | ✗ | ✗ |
 | `GET /viajes` (historial) | propio | propio | ✗ | ✗ | ✗ |
@@ -1579,17 +1593,17 @@ Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR,
 | # | Diferencia | Modelo o ADR | Código hoy | Tarjeta que la resuelve |
 |---|---|---|---|---|
 | D1 | ~~El viaje se crea directo, sin cotización.~~ **Resuelto; queda una ruta legacy.** | El viaje nace al **confirmar una cotización** y guarda `cotizacionId` y `multiplicadorFijado` (§4.10, §6.1; ADR-0005). | Ya existe el flujo `POST /cotizaciones` → `POST /cotizaciones/{id}/confirmar`, que fija precio y multiplicador y guarda la trazabilidad. `POST /viajes` se conserva como ruta provisional con tarifa por distancia; los viajes confirmados no se recalculan. | Resuelto en E2 · RF-17 + RF-18 + RF-19; queda decidir cuándo retirar `POST /viajes` |
-| D2 | No hay ofertas. | El viaje se **ofrece** a choferes elegibles y se acepta una oferta con vencimiento (§4.11, §6.2). | Cualquier chofer elegible ve los viajes `SOLICITADO` cercanos en `GET /viajes/disponibles` y acepta el viaje directamente. | E3 · ofertas y asignación |
+| D2 | ~~No hay ofertas.~~ **Resuelta.** | El viaje se **ofrece** a choferes elegibles y se acepta una oferta con vencimiento (§4.11, §6.2). | Implementado: búsqueda secuencial con una oferta `PENDIENTE` por viaje, barrido de vencimiento en el servidor y cierre `SIN_CHOFERES_DISPONIBLES` (RF-07/RF-22). El flujo directo `GET /viajes/disponibles` + `POST /viajes/{id}/aceptar` se conserva y es coherente con las ofertas. | Resuelta en E3 · RF-07 + RF-22 |
 | D3 | ~~La elegibilidad no mira la ubicación.~~ **Resuelta.** | Chofer elegible = habilitado, disponible, libre **y con ubicación vigente reciente** (§2, I5). | Listar y aceptar viajes exigen una ubicación de menos de `UBICACION_VIGENCIA_MS` (60 s por defecto). | Resuelta en E2 · RF-02 + RF-03 |
 | D4 | ~~Habilitar no exige vehículo.~~ **Resuelta.** | Habilitar exige un vehículo registrado (§6.4, Q11, propuesta). | Habilitar sin vehículo responde `409 CHOFER_SIN_VEHICULO`; el vehículo no se puede borrar. | Resuelta en E2 · RF-02 + RF-03 |
-| D5 | ~~Faltan estados del viaje.~~ **Resuelta.** | Nueve estados con transición `ASIGNADO → CHOFER_EN_CAMINO → EN_CURSO → FINALIZADO`, `iniciadoEn` y cancelación por chofer (§6.1). | El dominio, la migración 013, el repositorio y las rutas `/en-camino` e `/iniciar` implementan la máquina. Excepción cerrada: `asignar()` sobre terminal devuelve `VIAJE_NO_DISPONIBLE` (ADR-0004), no `TRANSICION_INVALIDA`. | Resuelta en E3; queda la integración con ofertas (D2) |
+| D5 | ~~Faltan estados del viaje.~~ **Resuelta.** | Nueve estados con transición `ASIGNADO → CHOFER_EN_CAMINO → EN_CURSO → FINALIZADO`, `iniciadoEn` y cancelación por chofer (§6.1). | El dominio, la migración 013, el repositorio y las rutas `/en-camino` e `/iniciar` implementan la máquina. Excepción cerrada: `asignar()` sobre terminal devuelve `VIAJE_NO_DISPONIBLE` (ADR-0004), no `TRANSICION_INVALIDA`. | Resuelta en E3; integración con ofertas completada (D2) |
 | D6 | ~~El pasajero no puede cancelar con el chofer en camino.~~ **Resuelta.** | El pasajero cancela en `SOLICITADO`, `ASIGNADO` y `CHOFER_EN_CAMINO` (§6.1). | Una sola ruta actor-aware: pasajero dueño o chofer asignado; el estado final lo decide el vínculo con el recurso, no el rol. Soporte se sumó en E5 (`CANCELADO_POR_SOPORTE`, también desde `EN_CURSO`). | Resuelta en E3 y E5 |
 | D7 | Atributos del viaje. | `iniciadoEn`, `distanciaRealM`, `tiempoRealS`, `tarifaFinal` (§4.10). | **`iniciadoEn` implementado** (migración 013, repositorio y vista pública). `distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` siguen pendientes: `finalizar` fija `cerradoEn` y cobra `precioFijadoCentavos`. | Parcial; lo restante es E4 · tarifa y cobro |
 | D8 | Nombre del precio. | `precioFijado` (§4.10). | `precioFijadoCentavos`. Se propone adoptar el sufijo `Centavos` en todos los montos de la API (§1) y alinear el modelo. | E2 · cotizar y confirmar |
 | D9 | ~~Tarifa provisional distinta de la del modelo.~~ **Resuelta para el flujo nuevo.** | `Tarifa` versionada con `base`, `porKm`, `porMinuto` y `precioMaximo`; sin mínimo (§4.7, §7.2). | La cotización usa la tarifa publicada en la base, con componente por minuto y sin mínimo. `POST /viajes` sigue usando las variables `TARIFA_*` y el mínimo histórico hasta que se retire. | Resuelta en E2 · RF-23 + RF-16 |
 | D10 | Soporte no ve usuarios. | El operador ve los datos básicos de los participantes de los viajes que atiende (§3). | `GET /usuarios/{id}` solo admite al propio usuario y al administrador; soporte recibe 403. | E5 · historial y soporte |
 | D11 | Soporte y administrador no ven el perfil de chofer. | Ambos pueden ver el chofer y su vehículo (§3). | Solo existen `GET /choferes/yo` y `GET /choferes/yo/vehiculo`, limitados a `CHOFER`, aunque los casos de uso ya admiten al administrador y a soporte. Se propone `GET /choferes/{usuarioId}` (§5.4). | E5 · historial y soporte |
-| D12 | El chofer ve todos los viajes solicitados. | El chofer ve solo los viajes que se le **ofrecieron** o asignaron (§3). | **En parte resuelta:** `GET /viajes/disponibles` ya muestra solo los viajes dentro de `BUSQUEDA_RADIO_M` de la ubicación del chofer (RF-06), pero todavía sin ofertas y con el `pasajeroId`. El buscador de choferes cercanos para las ofertas ya está implementado y medido. Se completa con las ofertas (D2). | E3 · ofertas y asignación |
+| D12 | El chofer ve todos los viajes solicitados. | El chofer ve solo los viajes que se le **ofrecieron** o asignaron (§3). | **En parte resuelta:** las ofertas limitan la visibilidad al destinatario y ocultan los datos del pasajero; el flujo directo `GET /viajes/disponibles` se conserva por decisión de la entrega y sigue mostrando viajes cercanos con el `pasajeroId`. El buscador de choferes cercanos está implementado y medido. | Resuelta para el flujo de ofertas en E3 · RF-07 + RF-22; el flujo directo queda como compatibilidad |
 | D13 | El administrador no crea cuentas del personal. | El administrador crea operadores y administradores (§3, Q7, propuesta). | Solo el seed las crea (ADR-0003 lo admite como estado actual). Se propone `POST /usuarios` (§5.1). | E1 · RF-01 y base transversal |
 | D14 | Un único código para dos tipos de 403. | `TRANSICION_INVALIDA` cubre también «el actor no puede ejecutarlo» (§9.1). | El código usa `403 NO_AUTORIZADO` tanto para el rol como para el recurso. Se propone mantener `NO_AUTORIZADO` para permisos y reservar `TRANSICION_INVALIDA` para el estado, y actualizar §9.1 del modelo. | E1 · RF-01 y base transversal |
 | D15 | Dos códigos para 404. | — | Recurso inexistente → `NO_ENCONTRADO`; ruta inexistente → `RECURSO_NO_ENCONTRADO`. Es intencional, pero el cliente debe conocer ambos. | E1 · RF-01 y base transversal (decidir si se unifican) |
@@ -1600,7 +1614,7 @@ Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR,
 | D20 | Mensaje de validación en inglés. | Mensajes en español. | Sin `motivo`, la cancelación responde `"Datos inválidos: motivo: Invalid input: expected string, received undefined"` (mensaje por defecto de Zod). Pasa con cualquier campo obligatorio sin mensaje propio. | E1 · RF-01 y base transversal |
 | D21 | Errores del parser fuera del límite global. | — | `express.json()` se ejecuta antes del rate limit global: un JSON mal formado o demasiado grande se rechaza sin contar para el límite y sin cabeceras `RateLimit`. | E1 · RF-01 y base transversal |
 | D22 | El límite global incluye `/health` y `/ready`. | — | El healthcheck de Docker y un monitor externo consumen cuota de la misma IP. Evaluar excluirlos del límite. | E1 · RF-01 y base transversal |
-| D23 | `GET /viajes/disponibles` sin paginación. | — | Devuelve hasta 50 viajes fijos; el caso de uso admite `limite`, pero la ruta no lo expone. Se resuelve con `GET /ofertas` (D2). | E3 · ofertas y asignación |
+| D23 | `GET /viajes/disponibles` sin paginación. | — | Devuelve hasta 50 viajes fijos; el caso de uso admite `limite`, pero la ruta no lo expone. El flujo de ofertas usa `GET /ofertas` con límite de 50 (D2); la ruta legacy conserva el límite fijo. | Resuelta para ofertas en E3 · RF-07 + RF-22 |
 | D24 | ~~Se finaliza sin pasar por `EN_CURSO`.~~ **Resuelta en el estado**; sigue el monto. | `EN_CURSO` → `FINALIZADO`, con tarifa final calculada sobre el recorrido real; el cobro nace `PENDIENTE` y se ejecuta después (§4.12, §6.1, §7.3). | `POST /viajes/{id}/finalizar` exige `EN_CURSO` y responde `"Solo un viaje en curso puede finalizarse."`; desde `ASIGNADO` o `CHOFER_EN_CAMINO` da `409`. Sigue cobrando `precioFijadoCentavos` en la misma transacción y el cobro queda `COBRADO` directamente. | Estado resuelto en E3; monto pendiente de E4 · tarifa y cobro |
 | D25 | Finalizar exige clave de idempotencia. | Q8 proponía que avanzar el viaje fuera idempotente solo por su clave natural. | Finalizar exige `Idempotency-Key`, porque además cobra. Se propone adoptarlo en el modelo y en la política de idempotencia (ya está en `docs/politica-de-idempotencia.md`). | E1 · RF-01 y base transversal |
 | D26 | El límite de viajes se evalúa antes que el rol. | — | En `/viajes`, el limitador corre antes de `crearAutorizacionPorRol`: un pasajero que llama a `/aceptar` o `/finalizar` recibe 403, pero consume cupo del límite de viajes de su IP. | E1 · RF-01 y base transversal |

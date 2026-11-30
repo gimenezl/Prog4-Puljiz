@@ -51,6 +51,11 @@ const esquemaEntorno = z
     // Búsqueda de choferes y viajes cercanos (RF-06, ADR-0006).
     BUSQUEDA_RADIO_M: z.coerce.number().int().min(100).max(50000).default(5000),
     BUSQUEDA_MAX_CANDIDATOS: z.coerce.number().int().min(1).max(100).default(10),
+    // RF-07/RF-22: vigencia de cada oferta, plazo total de búsqueda y período
+    // del barrido que vence ofertas y avanza al siguiente candidato.
+    OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
+    OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
+    OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
     // Cotización por demanda (RF-16/RF-23): ventana de conteo, vigencia de la
     // cotización y velocidad media para estimar el tiempo de recorrido.
     DEMANDA_VENTANA_MS: z.coerce.number().int().min(1000).default(300000),
@@ -116,6 +121,14 @@ const esquemaEntorno = z
         code: 'custom',
         path: ['TARIFA_MINIMO_CENTAVOS'],
         message: 'No puede ser mayor que TARIFA_MAXIMO_CENTAVOS',
+      });
+    }
+
+    if (entorno.OFERTA_BUSQUEDA_TOTAL_MS < entorno.OFERTA_VIGENCIA_MS) {
+      contexto.addIssue({
+        code: 'custom',
+        path: ['OFERTA_BUSQUEDA_TOTAL_MS'],
+        message: 'No puede ser menor que OFERTA_VIGENCIA_MS',
       });
     }
   });
