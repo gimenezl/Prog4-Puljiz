@@ -86,6 +86,7 @@ import { crearIniciarViaje } from './application/use-cases/viajes/iniciar-viaje.
 import { crearMarcarEnCamino } from './application/use-cases/viajes/marcar-en-camino.js';
 import { crearListarHistorial } from './application/use-cases/viajes/listar-historial.js';
 import { crearListarViajesActivos } from './application/use-cases/viajes/listar-viajes-activos.js';
+import { crearListarViajesFinalizadosPorZona } from './application/use-cases/integracion/listar-viajes-finalizados-por-zona.js';
 import { crearListarViajesDisponibles } from './application/use-cases/viajes/listar-viajes-disponibles.js';
 import { crearObtenerCobro } from './application/use-cases/viajes/obtener-cobro.js';
 import { crearObtenerViaje } from './application/use-cases/viajes/obtener-viaje.js';
@@ -319,6 +320,11 @@ export function composeApplication(entorno) {
   const obtenerCobro = crearObtenerCobro({ repositorioViajes, repositorioCobros });
   const listarHistorial = crearListarHistorial({ repositorioViajes });
   const listarViajesActivos = crearListarViajesActivos({ repositorioViajes });
+  const listarViajesFinalizadosPorZona = crearListarViajesFinalizadosPorZona({
+    repositorioZonas,
+    repositorioViajes,
+    rangoMaximoMs: entorno.INTEGRACION_RANGO_MAX_DIAS * 86_400_000,
+  });
   const listarViajesDisponibles = crearListarViajesDisponibles({
     repositorioViajes,
     repositorioChoferes,
@@ -534,6 +540,10 @@ export function composeApplication(entorno) {
       editarRegla,
       publicarRegla,
       listarReglas,
+    },
+    integracion: {
+      listarViajesFinalizadosPorZona,
+      credencialDeServicio: entorno.REPORTES_SERVICE_TOKEN,
     },
     corsOrigin: entorno.CORS_ORIGIN,
     bodyLimit: entorno.BODY_LIMIT,

@@ -56,6 +56,13 @@ const esquemaEntorno = z
     OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
     OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
     OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
+    // Integración con el servicio de reportes Python (ADR-0007). Sin
+    // credencial, el endpoint de integración rechaza todas las llamadas.
+    REPORTES_SERVICE_TOKEN: z
+      .string()
+      .min(32, 'REPORTES_SERVICE_TOKEN debe tener al menos 32 caracteres.')
+      .optional(),
+    INTEGRACION_RANGO_MAX_DIAS: z.coerce.number().int().min(1).max(366).default(31),
     // Cotización por demanda (RF-16/RF-23): ventana de conteo, vigencia de la
     // cotización y velocidad media para estimar el tiempo de recorrido.
     DEMANDA_VENTANA_MS: z.coerce.number().int().min(1000).default(300000),

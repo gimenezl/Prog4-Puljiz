@@ -6,6 +6,7 @@ import { pinoHttp } from 'pino-http';
 import { normalizarRequestId } from '../../../context/request-id.js';
 import { createErrorHandler } from './middlewares/error-handler.js';
 import { crearAutenticacionRequerida } from './middlewares/authentication.js';
+import { crearCredencialDeServicioRequerida } from './middlewares/credencial-de-servicio.js';
 import { crearLimitadorLogin } from './middlewares/login-rate-limit.js';
 import { notFoundHandler } from './middlewares/not-found.js';
 import { crearLimitador } from './middlewares/rate-limit.js';
@@ -15,6 +16,7 @@ import { createChoferesRouter } from './routes/choferes.routes.js';
 import { createConfiguracionRouter } from './routes/configuracion.routes.js';
 import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
+import { createIntegracionRouter } from './routes/integracion.routes.js';
 import { createOfertasRouter } from './routes/ofertas.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
@@ -32,6 +34,7 @@ export function createHttpApp({
   choferes,
   cotizaciones,
   configuracion,
+  integracion,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -64,6 +67,19 @@ export function createHttpApp({
   );
 
   app.use(createHealthRouter({ readinessCheck }));
+
+  // Llamadas de servicio a servicio: no pasan por la autenticación de usuarios.
+  if (integracion) {
+    app.use(
+      '/integracion',
+      createIntegracionRouter({
+        listarViajesFinalizadosPorZona: integracion.listarViajesFinalizadosPorZona,
+        credencialDeServicioRequerida: crearCredencialDeServicioRequerida({
+          credencial: integracion.credencialDeServicio,
+        }),
+      }),
+    );
+  }
 
   if (auth) {
     const autenticacionRequerida = crearAutenticacionRequerida({
