@@ -15,6 +15,7 @@ import { createChoferesRouter } from './routes/choferes.routes.js';
 import { createConfiguracionRouter } from './routes/configuracion.routes.js';
 import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
+import { createOfertasRouter } from './routes/ofertas.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
 
@@ -27,6 +28,7 @@ export function createHttpApp({
   readinessCheck,
   auth,
   viajes,
+  ofertas,
   choferes,
   cotizaciones,
   configuracion,
@@ -105,6 +107,17 @@ export function createHttpApp({
         '/viajes',
         createViajesRouter({
           ...viajes,
+          autenticacionRequerida,
+          limitadorViajes,
+        }),
+      );
+    }
+
+    if (ofertas) {
+      app.use(
+        '/ofertas',
+        createOfertasRouter({
+          ...ofertas,
           autenticacionRequerida,
           limitadorViajes,
         }),

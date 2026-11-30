@@ -149,6 +149,7 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
         'claves_idempotencia',
         'cobros_simulados',
         'cotizaciones',
+        'ofertas',
         'reglas_multiplicador',
         'tarifas',
         'ubicaciones_vigentes',
@@ -179,6 +180,11 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
       'cotizaciones_pasajero_id_idx',
       'cotizaciones_zona_calculada_idx',
       'cotizaciones_estado_vence_idx',
+      'ofertas_viaje_chofer_uq',
+      'ofertas_viaje_orden_uq',
+      'ofertas_pendiente_por_viaje_uq',
+      'ofertas_chofer_estado_idx',
+      'ofertas_pendientes_vence_idx',
     ]) {
       assert.equal(nombres.has(indice), true, `falta el índice ${indice}`);
     }
@@ -214,6 +220,21 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
         true,
         `falta la restricción ${restriccion}`,
       );
+    }
+
+    const restriccionesOfertas = await kit.baseDeDatos.query(
+      `SELECT conname
+         FROM pg_constraint
+        WHERE conrelid = 'ofertas'::regclass AND contype = 'c'`,
+    );
+    const nombresOfertas = new Set(restriccionesOfertas.rows.map((fila) => fila.conname));
+
+    for (const restriccion of [
+      'ofertas_estado_check',
+      'ofertas_vigencia_check',
+      'ofertas_respuesta_check',
+    ]) {
+      assert.equal(nombresOfertas.has(restriccion), true, `falta la restricción ${restriccion}`);
     }
   });
 

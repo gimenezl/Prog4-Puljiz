@@ -12,6 +12,7 @@ import { InMemoryCobroRepository } from './infrastructure/adapters/out/persisten
 import { InMemoryCotizacionRepository } from './infrastructure/adapters/out/persistence/in-memory-cotizacion-repository.js';
 import { InMemoryDatabase } from './infrastructure/adapters/out/persistence/in-memory-database.js';
 import { InMemoryIdempotencyRepository } from './infrastructure/adapters/out/persistence/in-memory-idempotency-repository.js';
+import { InMemoryOfertaRepository } from './infrastructure/adapters/out/persistence/in-memory-oferta-repository.js';
 import { InMemoryReglaRepository } from './infrastructure/adapters/out/persistence/in-memory-regla-repository.js';
 import { InMemoryTarifaRepository } from './infrastructure/adapters/out/persistence/in-memory-tarifa-repository.js';
 import { InMemoryUbicacionRepository } from './infrastructure/adapters/out/persistence/in-memory-ubicacion-repository.js';
@@ -25,6 +26,7 @@ import { PostgresCobroRepository } from './infrastructure/adapters/out/persisten
 import { PostgresCotizacionRepository } from './infrastructure/adapters/out/persistence/postgres-cotizacion-repository.js';
 import { PostgresDatabase } from './infrastructure/adapters/out/persistence/postgres-database.js';
 import { PostgresIdempotencyRepository } from './infrastructure/adapters/out/persistence/postgres-idempotency-repository.js';
+import { PostgresOfertaRepository } from './infrastructure/adapters/out/persistence/postgres-oferta-repository.js';
 import { PostgresReglaRepository } from './infrastructure/adapters/out/persistence/postgres-regla-repository.js';
 import { PostgresTarifaRepository } from './infrastructure/adapters/out/persistence/postgres-tarifa-repository.js';
 import { PostgresUbicacionRepository } from './infrastructure/adapters/out/persistence/postgres-ubicacion-repository.js';
@@ -54,6 +56,7 @@ import {
   crearPublicarRegla,
   crearPublicarTarifa,
 } from './application/use-cases/configuracion/configuracion-administrativa.js';
+import { crearMotorDeOfertas } from './application/services/motor-de-ofertas.js';
 import { crearConfirmarCotizacion } from './application/use-cases/cotizaciones/confirmar-cotizacion.js';
 import {
   crearListarCotizaciones,
@@ -70,6 +73,11 @@ import { crearGuardarVehiculo } from './application/use-cases/choferes/guardar-v
 import { crearHabilitarChofer } from './application/use-cases/choferes/habilitar-chofer.js';
 import { crearObtenerPerfilChofer } from './application/use-cases/choferes/obtener-perfil-chofer.js';
 import { crearObtenerVehiculo } from './application/use-cases/choferes/obtener-vehiculo.js';
+import { crearAceptarOferta } from './application/use-cases/ofertas/aceptar-oferta.js';
+import { crearBarridoOfertas } from './application/use-cases/ofertas/barrido-ofertas.js';
+import { crearIniciarBusquedaOferta } from './application/use-cases/ofertas/iniciar-busqueda-oferta.js';
+import { crearListarOfertas } from './application/use-cases/ofertas/listar-ofertas.js';
+import { crearRechazarOferta } from './application/use-cases/ofertas/rechazar-oferta.js';
 import { crearAceptarViaje } from './application/use-cases/viajes/aceptar-viaje.js';
 import { crearCancelarViaje } from './application/use-cases/viajes/cancelar-viaje.js';
 import { crearCrearViaje } from './application/use-cases/viajes/crear-viaje.js';
@@ -116,6 +124,10 @@ export function composeApplication(entorno) {
     ? new InMemoryViajeRepository()
     : new PostgresViajeRepository({ baseDeDatos });
 
+  const repositorioOfertas = usaAdaptadoresFalsos
+    ? new InMemoryOfertaRepository()
+    : new PostgresOfertaRepository({ baseDeDatos });
+
   const repositorioClavesIdempotencia = usaAdaptadoresFalsos
     ? new InMemoryIdempotencyRepository()
     : new PostgresIdempotencyRepository({ baseDeDatos });
@@ -159,6 +171,7 @@ export function composeApplication(entorno) {
           repositorioUsuarios,
           repositorioChoferes,
           repositorioViajes,
+          repositorioOfertas,
           repositorioClavesIdempotencia,
           repositorioCobros,
           repositorioVehiculos,
@@ -176,6 +189,21 @@ export function composeApplication(entorno) {
     : new BcryptPasswordHasher({ costo: entorno.PASSWORD_HASH_COST });
 
   const generadorIds = usaAdaptadoresFalsos ? new InMemoryIdGenerator() : new CryptoIdGenerator();
+
+  const motorOfertas = crearMotorDeOfertas({
+    repositorioViajes,
+    repositorioOfertas,
+    buscadorDeChoferesCercanos,
+    unidadDeTrabajo,
+    reloj,
+    generadorIds,
+    ofertaVigenciaMs: entorno.OFERTA_VIGENCIA_MS,
+    busquedaTotalMs: entorno.OFERTA_BUSQUEDA_TOTAL_MS,
+    radioBusquedaM: entorno.BUSQUEDA_RADIO_M,
+    maxCandidatos: entorno.BUSQUEDA_MAX_CANDIDATOS,
+    vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
+    logger,
+  });
 
   const simuladorDeCobro = usaAdaptadoresFalsos
     ? new SimuladorDeCobroEnMemoria()
@@ -215,7 +243,9 @@ export function composeApplication(entorno) {
   const obtenerPerfilUsuario = crearObtenerPerfilUsuario({ repositorioUsuarios });
   const actualizarPerfilUsuario = crearActualizarPerfilUsuario({ repositorioUsuarios });
 
-  const crearViaje = crearCrearViaje({
+  const iniciarBusquedaOferta = crearIniciarBusquedaOferta({ motorOfertas });
+
+  const crearViajeBase = crearCrearViaje({
     repositorioViajes,
     repositorioClavesIdempotencia,
     unidadDeTrabajo,
@@ -224,13 +254,37 @@ export function composeApplication(entorno) {
     tarifa,
     ttlIdempotenciaMs: entorno.IDEMPOTENCIA_TTL_MS,
   });
+
+  /**
+   * La búsqueda de oferta se dispara después de confirmar la transacción del
+   * viaje. Si falla, el viaje queda creado y el barrido lo retoma.
+   */
+  const crearViaje = async (parametros) => {
+    const resultado = await crearViajeBase(parametros);
+
+    if (!resultado.reutilizada) {
+      try {
+        await iniciarBusquedaOferta({ viajeId: resultado.viaje.id });
+      } catch (error) {
+        logger.warn(
+          { err: error, viajeId: resultado.viaje.id },
+          'No se pudo iniciar la búsqueda de ofertas del viaje',
+        );
+      }
+    }
+
+    return resultado;
+  };
+
   const aceptarViaje = crearAceptarViaje({
     repositorioViajes,
     repositorioChoferes,
     repositorioUbicaciones,
+    repositorioOfertas,
     unidadDeTrabajo,
     reloj,
     vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
+    motorOfertas,
   });
   const marcarEnCamino = crearMarcarEnCamino({
     repositorioViajes,
@@ -244,6 +298,7 @@ export function composeApplication(entorno) {
   const cancelarViaje = crearCancelarViaje({
     repositorioViajes,
     repositorioChoferes,
+    repositorioOfertas,
     unidadDeTrabajo,
     reloj,
   });
@@ -268,6 +323,30 @@ export function composeApplication(entorno) {
     vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
     radioBusquedaM: entorno.BUSQUEDA_RADIO_M,
   });
+
+  const aceptarOferta = crearAceptarOferta({
+    repositorioViajes,
+    repositorioOfertas,
+    repositorioChoferes,
+    repositorioUbicaciones,
+    unidadDeTrabajo,
+    reloj,
+    motorOfertas,
+    vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
+  });
+  const rechazarOferta = crearRechazarOferta({
+    repositorioViajes,
+    repositorioOfertas,
+    unidadDeTrabajo,
+    reloj,
+    motorOfertas,
+  });
+  const listarOfertas = crearListarOfertas({
+    repositorioOfertas,
+    repositorioViajes,
+    reloj,
+  });
+  const barridoOfertas = crearBarridoOfertas({ motorOfertas });
 
   const medidorDeDemanda = new MedidorDeDemanda({
     repositorioViajes,
@@ -321,7 +400,7 @@ export function composeApplication(entorno) {
     generadorIds,
     vigenciaMs: entorno.COTIZACION_VIGENCIA_MS,
   });
-  const confirmarCotizacion = crearConfirmarCotizacion({
+  const confirmarCotizacionBase = crearConfirmarCotizacion({
     repositorioCotizaciones,
     repositorioViajes,
     repositorioClavesIdempotencia,
@@ -330,6 +409,23 @@ export function composeApplication(entorno) {
     generadorIds,
     ttlIdempotenciaMs: entorno.IDEMPOTENCIA_TTL_MS,
   });
+
+  const confirmarCotizacion = async (parametros) => {
+    const resultado = await confirmarCotizacionBase(parametros);
+
+    if (!resultado.reutilizada) {
+      try {
+        await iniciarBusquedaOferta({ viajeId: resultado.viaje.id });
+      } catch (error) {
+        logger.warn(
+          { err: error, viajeId: resultado.viaje.id },
+          'No se pudo iniciar la búsqueda de ofertas del viaje confirmado',
+        );
+      }
+    }
+
+    return resultado;
+  };
   const obtenerCotizacion = crearObtenerCotizacion({ repositorioCotizaciones, reloj });
   const listarCotizaciones = crearListarCotizaciones({ repositorioCotizaciones, reloj });
 
@@ -362,6 +458,7 @@ export function composeApplication(entorno) {
       usuarios: () => repositorioUsuarios.verificarDisponibilidad(),
       choferes: () => repositorioChoferes.verificarDisponibilidad(),
       viajes: () => repositorioViajes.verificarDisponibilidad(),
+      ofertas: () => repositorioOfertas.verificarDisponibilidad(),
       cobros: () => repositorioCobros.verificarDisponibilidad(),
       vehiculos: () => repositorioVehiculos.verificarDisponibilidad(),
       ubicaciones: () => repositorioUbicaciones.verificarDisponibilidad(),
@@ -399,6 +496,11 @@ export function composeApplication(entorno) {
       obtenerViaje,
       obtenerCobro,
       listarViajesDisponibles,
+    },
+    ofertas: {
+      listarOfertas,
+      aceptarOferta,
+      rechazarOferta,
     },
     choferes: {
       obtenerPerfilChofer,
@@ -443,7 +545,30 @@ export function composeApplication(entorno) {
     },
   });
 
+  let temporizadorBarrido = null;
+
+  function iniciarBarridoOfertas() {
+    if (temporizadorBarrido !== null) return;
+
+    temporizadorBarrido = setInterval(() => {
+      barridoOfertas().catch((error) => {
+        logger.error({ err: error }, 'Falló el barrido de ofertas');
+      });
+    }, entorno.OFERTA_BARRIDO_MS);
+
+    // No debe mantener vivo el proceso por sí solo.
+    temporizadorBarrido.unref?.();
+  }
+
+  function detenerBarridoOfertas() {
+    if (temporizadorBarrido === null) return;
+
+    clearInterval(temporizadorBarrido);
+    temporizadorBarrido = null;
+  }
+
   async function shutdown() {
+    detenerBarridoOfertas();
     await baseDeDatos.cerrar();
   }
 
@@ -457,6 +582,7 @@ export function composeApplication(entorno) {
     repositorioUsuarios,
     repositorioChoferes,
     repositorioViajes,
+    repositorioOfertas,
     repositorioClavesIdempotencia,
     repositorioCobros,
     repositorioVehiculos,
@@ -466,6 +592,11 @@ export function composeApplication(entorno) {
     repositorioReglas,
     repositorioCotizaciones,
     buscadorDeChoferesCercanos,
+    motorOfertas,
+    iniciarBusquedaOferta,
+    barridoOfertas,
+    iniciarBarridoOfertas,
+    detenerBarridoOfertas,
     simuladorDeCobro,
     unidadDeTrabajo,
     hasherContrasenas,

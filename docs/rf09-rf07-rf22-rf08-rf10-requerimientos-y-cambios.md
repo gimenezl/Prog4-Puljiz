@@ -8,6 +8,12 @@
   §9.1–§9.5; `docs/api.md` §4.4, §5.5 y §5.6;
   `docs/adr/0004-bloqueo-de-filas-para-asignacion-y-cancelacion.md`.
 
+> **Actualización 2026-11-29.** RF-07 (ofertas con vencimiento) y RF-22
+> (`SIN_CHOFERES_DISPONIBLES`) quedaron implementados y verificados en esta
+> misma rama. El detalle está en **§12**. Las referencias a «pendiente por D4»
+> de §1, §2, §3 y §6 se conservan como registro histórico de la decisión
+> original; §12 la reemplaza.
+
 Este documento consolida los requerimientos de la tarjeta y registra cómo quedó
 implementada la máquina de estados del viaje (RF-09) y la cancelación
 actor-aware (RF-10):
@@ -443,3 +449,265 @@ y administrador reciben `403` por rol (D8).
 - `tests/unit/application/viajes/`, `tests/integration/cobros.test.js` y
   `tests/integration/postgres/postgres.test.js`.
 - `docs/guia-de-prueba-y-rutas.md` y `docs/prueba-manual-requerimientos.md`.
+
+## 12. RF-07 y RF-22: ofertas con vencimiento y cierre sin candidatos
+
+> Esta sección se agregó el 2026-11-29 y **reemplaza** el alcance pendiente de
+> §6. El contenido anterior se conserva como registro de la decisión D4.
+
+### 12.1 Requerimiento y decisión
+
+- **RF-07:** el viaje se ofrece a choferes elegibles. La oferta vence en el
+  servidor aunque el cliente esté cerrado. Al vencer, la búsqueda continúa con
+  el siguiente candidato.
+- **RF-22:** si no quedan candidatos o vencen todas las ofertas, el viaje se
+  cierra en `SIN_CHOFERES_DISPONIBLES`.
+- **Decisión:** la búsqueda es **secuencial**: como máximo hay **una oferta
+  `PENDIENTE` por viaje**. Esto coincide con «pasando al siguiente» y evita
+  carreras entre ofertas paralelas. La garantía se refuerza con un índice único
+  parcial en la base.
+- El flujo directo anterior (`GET /viajes/disponibles` +
+  `POST /viajes/:id/aceptar`) **se conserva**. Las ofertas conviven con él: un
+  chofer con oferta pendiente la acepta por cualquiera de las dos rutas; un
+  chofer sin oferta puede seguir aceptando directamente.
+
+### 12.2 Modelo de la oferta
+
+La entidad `Oferta` es inmutable y vive en `src/domain/entities/oferta.js`.
+
+| Estado | Significado |
+|---|---|
+| `PENDIENTE` | Esperando respuesta; solo se puede aceptar/rechazar antes de `venceEn`. |
+| `ACEPTADA` | El chofer la aceptó y el viaje se asignó. |
+| `RECHAZADA` | El chofer la rechazó; la búsqueda siguió. |
+| `VENCIDA` | El plazo terminó; la búsqueda siguió. |
+| `ANULADA` | El viaje se asignó a otro, se canceló o se cerró sin choferes. |
+
+Reglas:
+
+- `estadoEfectivo(ahora)` informa `VENCIDA` si la oferta está `PENDIENTE` y
+  `ahora >= venceEn`, **aunque el barrido todavía no haya persistido** el
+  cambio. Así una oferta vencida nunca se puede aceptar (I6).
+- `aceptar`/`rechazar` exigen estado `PENDIENTE` y `ahora < venceEn`.
+- `vencer` exige estado `PENDIENTE` y `ahora >= venceEn`.
+- `anular` exige estado `PENDIENTE`; no exige que haya vencido.
+- `orden` es correlativo por viaje: 1, 2, 3… y no se repite.
+- Un mismo par `(viaje, chofer)` recibe como máximo una oferta.
+
+### 12.3 Búsqueda secuencial y vencimiento del lado del servidor
+
+El motor está en `src/application/services/motor-de-ofertas.js`.
+
+1. Al crear o confirmar un viaje, el composition root dispara
+   `iniciarBusquedaOferta` **después** de confirmar la transacción del viaje.
+   Es *best-effort*: si falla, el viaje queda creado y el barrido lo retoma.
+2. `avanzar` bloquea el viaje (`viaje → ofertas → chofer`, ADR-0004), busca el
+   candidato más cercano con `BuscadorDeChoferesCercanos` (RF-06), descarta a
+   los choferes que ya recibieron una oferta para ese viaje y crea la siguiente
+   oferta con `venceEn = ahora + OFERTA_VIGENCIA_MS`.
+3. El barrido periódico (`OFERTA_BARRIDO_MS`) lista las ofertas `PENDIENTE`
+   vencidas, las pasa a `VENCIDA` y vuelve a avanzar cada viaje afectado. Corre
+   en el servidor, iniciado por `main.js`, sin depender de que el cliente esté
+   abierto. Los tests lo invocan a mano con `composicion.barridoOfertas()`.
+4. Si el viaje **nunca tuvo ofertas** y no hay candidatos, se reintenta en cada
+   barrido hasta `OFERTA_BUSQUEDA_TOTAL_MS`; recién ahí se cierra. Esto permite
+   que un chofer aparezca unos segundos después de creado el viaje.
+5. Si el viaje **ya tuvo al menos una oferta** y no quedan candidatos, se cierra
+   de inmediato, sin esperar el plazo total.
+6. Al asignar o cancelar, las ofertas pendientes restantes pasan a `ANULADA`
+   (o a `VENCIDA` si su plazo ya había terminado).
+
+La transacción de aceptación de una oferta usa el orden global de bloqueo
+**viaje → oferta → chofer**. La de rechazo usa **viaje → oferta**. El barrido
+vence ofertas en una transacción propia y luego avanza cada viaje en otra, para
+no ampliar el rango de bloqueo.
+
+### 12.4 RF-22: cierre sin choferes disponibles
+
+`Viaje.marcarSinChoferesDisponibles(ahora)` solo aplica a un viaje `SOLICITADO`
+sin chofer y fija `cerradoEn`. El viaje queda terminal, sin `choferId`, y la
+migración 014 exige `cerrado_en` para ese estado. Los caminos que lo producen:
+
+- el barrido agota los candidatos después de haber ofrecido;
+- vence la última oferta y no hay siguiente candidato;
+- se cumple `OFERTA_BUSQUEDA_TOTAL_MS` sin haber conseguido candidatos.
+
+Las ofertas que quedaran `PENDIENTE` se anulan (o vencen) en la misma
+transacción.
+
+### 12.5 Contrato HTTP
+
+Todas las rutas de ofertas exigen rol `CHOFER` y token válido. El destinatario
+solo puede responder **sus propias** ofertas.
+
+| Método y ruta | Descripción |
+|---|---|
+| `GET /ofertas?estado=PENDIENTE` | Lista las ofertas del chofer autenticado. Sin `estado`, solo `PENDIENTE`. Las vencidas se informan como `VENCIDA` aunque el barrido no haya corrido. |
+| `POST /ofertas/{id}/aceptar` | Acepta la oferta y asigna el viaje. Responde `{ oferta, viaje }`. |
+| `POST /ofertas/{id}/rechazar` | Rechaza la oferta y avanza al siguiente candidato. Responde `{ oferta }`. |
+
+Cada oferta incluye el resumen del viaje (`origen`, `destino`,
+`distanciaEstimadaM`, `precioFijadoCentavos`, `multiplicadorFijado`), sin datos
+personales del pasajero.
+
+Errores relevantes:
+
+| HTTP | Código | Cuándo |
+|---|---|---|
+| `400` | `DATOS_INVALIDOS` | `estado` de consulta inválido o identificador mal formado. |
+| `403` | `NO_AUTORIZADO` | La oferta pertenece a otro chofer. |
+| `404` | `NO_ENCONTRADO` | La oferta o el viaje no existen. |
+| `409` | `OFERTA_NO_PENDIENTE` | La oferta ya fue aceptada, rechazada, vencida o anulada. |
+| `409` | `VIAJE_NO_DISPONIBLE` | El viaje ya no está `SOLICITADO`. |
+| `409` | `CHOFER_NO_ELEGIBLE` / `CHOFER_OCUPADO` | El chofer dejó de ser elegible o ya tiene un viaje. |
+| `410` | `OFERTA_VENCIDA` | La oferta venció; el servidor la marca `VENCIDA` y avanza. |
+
+La aceptación directa `POST /viajes/{id}/aceptar` mantiene su contrato, pero
+ahora es coherente con las ofertas:
+
+- si el chofer tiene una oferta `PENDIENTE` y vigente, se marca `ACEPTADA`;
+- si tiene una oferta vencida, responde `410 OFERTA_VENCIDA`, la marca
+  `VENCIDA` y avanza al siguiente;
+- si tiene una oferta ya respondida o anulada, responde
+  `409 OFERTA_NO_PENDIENTE`;
+- si no tiene oferta, la aceptación directa sigue permitida y anula las
+  ofertas pendientes de otros choferes.
+
+### 12.6 Persistencia y migración
+
+`db/migrations/014_ofertas.sql` crea la tabla `ofertas` y es idempotente:
+
+- columnas: `id`, `viaje_id`, `chofer_id`, `orden`, `estado`, `creada_en`,
+  `vence_en`, `respondida_en`;
+- FKs a `viajes` y `usuarios` con `ON DELETE CASCADE`;
+- checks de estado, vigencia (`vence_en > creada_en`) y coherencia de
+  `respondida_en` (nula solo en `PENDIENTE`);
+- índices únicos `(viaje_id, chofer_id)` y `(viaje_id, orden)`;
+- índice único parcial `(viaje_id) WHERE estado = 'PENDIENTE'`: una sola oferta
+  pendiente por viaje;
+- índices para `(chofer_id, estado)` y para el barrido
+  `(estado, vence_en) WHERE estado = 'PENDIENTE'`;
+- backfill de `cerrado_en` para viajes históricos
+  `SIN_CHOFERES_DISPONIBLES` y endurecimiento de `viajes_cierre_check`.
+
+La tabla se agregó a la lista esperada del test de migraciones y al `TRUNCATE`
+del kit PostgreSQL.
+
+### 12.7 Configuración
+
+| Variable | Default | Uso |
+|---|---|---|
+| `OFERTA_VIGENCIA_MS` | `30000` | Plazo de cada oferta. |
+| `OFERTA_BUSQUEDA_TOTAL_MS` | `120000` | Plazo total de búsqueda antes de cerrar un viaje sin candidatos. Debe ser `>= OFERTA_VIGENCIA_MS`. |
+| `OFERTA_BARRIDO_MS` | `5000` | Período del barrido que vence ofertas y avanza. |
+
+El barrido se inicia en `main.js` y se detiene en el `shutdown`. No mantiene
+vivo el proceso por sí solo (`unref`).
+
+### 12.8 Pruebas agregadas
+
+- `tests/unit/domain/oferta.test.js`: máquina de estados, vencimiento efectivo,
+  inmutabilidad y validaciones.
+- `tests/unit/domain/viaje.test.js`: `marcarSinChoferesDisponibles` y sus
+  transiciones inválidas.
+- `tests/unit/application/ofertas/ofertas.test.js`: búsqueda secuencial,
+  rechazo, aceptación, vencimiento por barrido, reintento sin candidatos,
+  cierre RF-22, coherencia con el flujo directo, anulación al cancelar,
+  listado con vencimiento efectivo y autorización.
+- `tests/integration/ofertas.test.js`: `GET /ofertas`, aceptar/rechazar,
+  avance, barrido, cierre RF-22, flujo directo, `410 OFERTA_VENCIDA`,
+  autorización y validación por HTTP.
+- `tests/integration/postgres/ofertas.test.js`: persistencia, avance
+  secuencial, vencimiento, cierre por plazo total, constraints e índices,
+  carrera aceptar/rechazar y 50 aceptaciones concurrentes de ofertas.
+- `tests/integration/postgres/postgres.test.js`: tabla, índices y checks de
+  `ofertas` en el esquema esperado.
+
+### 12.9 Verificación local observada
+
+| Comando | Resultado |
+|---|---|
+| `pnpm format:check` | OK. |
+| `pnpm lint` | OK. |
+| `pnpm test:unit` | 214 tests, 214 pass, 0 fail. |
+| `pnpm test:integration` | 65 tests, 65 pass, 0 fail; las suites PostgreSQL se omiten en este comando. |
+| `pnpm test:db:up` → `pnpm test:integration:db` → `pnpm test:db:down` | 55 tests PostgreSQL reales, 55 pass, 0 fail, 0 skipped. |
+| `pnpm verificar` | 15 OK, 0 fail, 3 omitidos (PM-10, PM-17, PM-18). |
+| `pnpm test:db:up` → `pnpm verificar:postgres` | 16 OK, 0 fail, 2 omitidos (PM-17 y PM-18). |
+
+### 12.10 Prueba manual
+
+La guía completa está en `docs/guia-de-prueba-y-rutas.md` §6.10. Para ver el
+vencimiento sin esperar 30 segundos, levantá la app con plazos cortos:
+
+```bash
+ADAPTERS_MODE=fake \
+OFERTA_VIGENCIA_MS=3000 \
+OFERTA_BUSQUEDA_TOTAL_MS=12000 \
+OFERTA_BARRIDO_MS=500 \
+pnpm start
+```
+
+Con dos choferes habilitados, disponibles y con ubicación vigente:
+
+```bash
+# El pasajero crea el viaje; el servidor ofrece al primer candidato.
+curl -s -X POST http://localhost:3000/viajes \
+  -H "Authorization: Bearer $TOKEN_PASAJERO" \
+  -H "Idempotency-Key: oferta-manual-1" \
+  -H "Content-Type: application/json" \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.6083,"lng":-58.3712}}'
+
+# El primer chofer ve su oferta.
+curl -s http://localhost:3000/ofertas \
+  -H "Authorization: Bearer $TOKEN_CHOFER_1" | jq
+
+# Pasados OFERTA_VIGENCIA_MS, la oferta figura VENCIDA y el segundo chofer
+# recibe la siguiente, sin que el cliente haya hecho nada.
+curl -s "http://localhost:3000/ofertas?estado=VENCIDA" \
+  -H "Authorization: Bearer $TOKEN_CHOFER_1" | jq
+curl -s http://localhost:3000/ofertas \
+  -H "Authorization: Bearer $TOKEN_CHOFER_2" | jq
+
+# Pasado OFERTA_BUSQUEDA_TOTAL_MS sin respuesta, el viaje queda cerrado.
+curl -s http://localhost:3000/viajes/$VIAJE_ID \
+  -H "Authorization: Bearer $TOKEN_PASAJERO" | jq '.viaje.estado'
+```
+
+Para PostgreSQL real, ejecutá `pnpm test:db:up`, `pnpm test:integration:db` y
+`pnpm test:db:down`; el runner configura `TEST_DATABASE_URL` y limpia la base
+de prueba. No hace falta configurar nada a mano.
+
+### 12.11 Archivos principales
+
+- Dominio: `src/domain/entities/oferta.js`, `src/domain/entities/viaje.js`.
+- Aplicación: `src/application/services/motor-de-ofertas.js`,
+  `src/application/services/vista-oferta.js`,
+  `src/application/use-cases/ofertas/`.
+- Adaptadores: `in-memory-oferta-repository.js`,
+  `postgres-oferta-repository.js`, `ofertas.routes.js`,
+  `ofertas.schemas.js`.
+- Composición: `src/composition-root.js`, `src/main.js`,
+  `src/infrastructure/config/env.js`, `.env.example`.
+- Base: `db/migrations/014_ofertas.sql`.
+- Pruebas: las listadas en §12.8 y los kits
+  `tests/helpers/{viajes,postgres}-kit.js`.
+
+### 12.12 Límites y decisiones
+
+- **Sin notificaciones push:** el chofer consulta `GET /ofertas`; la oferta
+  igual vence en el servidor.
+- **Una oferta por vez:** si se quisiera ofrecer en paralelo, hay que cambiar
+  el índice parcial y el motor; las garantías de aceptación seguirían valiendo.
+- **Flujo directo conservado:** no se eliminaron `GET /viajes/disponibles` ni
+  `POST /viajes/:id/aceptar`.
+- **Sin cancelación por soporte:** se mantiene la decisión previa; solo
+  pasajero y chofer cancelan.
+- **Plazo de gracia:** un viaje sin ninguna oferta espera
+  `OFERTA_BUSQUEDA_TOTAL_MS`; uno que ya ofreció y agotó candidatos cierra de
+  inmediato.
+- **Listado acotado:** `GET /ofertas` devuelve hasta 50 ofertas del estado
+  pedido; no hay paginación todavía.
+- **Vencimiento perezoso:** aunque el barrido se retrase, `estadoEfectivo`
+  impide aceptar una oferta vencida; el barrido solo persiste el estado y
+  dispara el avance.

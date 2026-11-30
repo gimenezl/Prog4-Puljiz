@@ -408,3 +408,31 @@ test('el constructor admite CHOFER_EN_CAMINO con chofer y sin fecha de inicio', 
   assert.equal(iniciado.estado, ESTADOS_VIAJE.EN_CURSO);
   assert.equal(iniciado.iniciadoEn.toISOString(), '2026-01-01T00:06:00.000Z');
 });
+
+test('un viaje solicitado se cierra como SIN_CHOFERES_DISPONIBLES con fecha de cierre', () => {
+  const cerrado = crearViaje().marcarSinChoferesDisponibles(new Date('2026-01-01T00:02:00.000Z'));
+
+  assert.equal(cerrado.estado, ESTADOS_VIAJE.SIN_CHOFERES_DISPONIBLES);
+  assert.equal(cerrado.choferId, null);
+  assert.equal(cerrado.cerradoEn.toISOString(), '2026-01-01T00:02:00.000Z');
+  assert.equal(cerrado.esTerminal(), true);
+});
+
+test('marcarSinChoferesDisponibles rechaza viajes con chofer o ya cerrados', () => {
+  const asignado = crearViaje().asignar(CHOFER_ID, new Date());
+
+  for (const viaje of [
+    asignado,
+    crearViajeEnEstado(ESTADOS_VIAJE.FINALIZADO),
+    crearViajeEnEstado(ESTADOS_VIAJE.CANCELADO_POR_PASAJERO),
+    crearViajeEnEstado(ESTADOS_VIAJE.SIN_CHOFERES_DISPONIBLES),
+  ]) {
+    const antes = viaje.aVistaPublica();
+
+    assert.throws(
+      () => viaje.marcarSinChoferesDisponibles(new Date()),
+      (error) => error.codigo === 'TRANSICION_INVALIDA',
+    );
+    assert.deepEqual(viaje.aVistaPublica(), antes);
+  }
+});

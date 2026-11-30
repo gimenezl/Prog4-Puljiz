@@ -21,6 +21,8 @@ async function iniciar() {
       logger: composicion.logger,
     });
 
+    composicion.iniciarBarridoOfertas();
+
     const shutdown = createShutdownHandler({
       servidor,
       cerrarRecursos: composicion.shutdown,
