@@ -1,4 +1,4 @@
-import { ESTADOS_DEMANDA_ACTIVA, Viaje } from '../../../../domain/entities/viaje.js';
+import { ESTADOS_DEMANDA_ACTIVA, ESTADOS_VIAJE, Viaje } from '../../../../domain/entities/viaje.js';
 import { ErrorDeDominio } from '../../../../domain/errors/error-de-dominio.js';
 import { PuntoGeografico } from '../../../../domain/value-objects/punto-geografico.js';
 
@@ -168,6 +168,23 @@ export class PostgresViajeRepository {
         ORDER BY solicitado_en DESC, id DESC
         LIMIT $4`,
       [[...ESTADOS_DEMANDA_ACTIVA], antesDe?.solicitadoEn ?? null, antesDe?.id ?? null, limite],
+    );
+
+    return rows.map(mapearViaje);
+  }
+
+  async listarFinalizadosPorZona(zonaId, { desde, hasta }, ejecutor) {
+    // Subconsulta en vez de JOIN: `cotizaciones` también tiene `id` y `estado`,
+    // y así CAMPOS sigue sin ambigüedad.
+    const { rows } = await this.#ejecutor(ejecutor).query(
+      `SELECT ${CAMPOS}
+         FROM viajes
+        WHERE estado = $1
+          AND cotizacion_id IN (SELECT id FROM cotizaciones WHERE zona_id = $2)
+          AND cerrado_en >= $3
+          AND cerrado_en < $4
+        ORDER BY cerrado_en, id`,
+      [ESTADOS_VIAJE.FINALIZADO, zonaId, desde, hasta],
     );
 
     return rows.map(mapearViaje);

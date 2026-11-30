@@ -122,8 +122,12 @@ export function composeApplication(entorno) {
     ? new InMemoryChoferRepository()
     : new PostgresChoferRepository({ baseDeDatos });
 
+  const repositorioCotizaciones = usaAdaptadoresFalsos
+    ? new InMemoryCotizacionRepository()
+    : new PostgresCotizacionRepository({ baseDeDatos });
+
   const repositorioViajes = usaAdaptadoresFalsos
-    ? new InMemoryViajeRepository()
+    ? new InMemoryViajeRepository({ repositorioCotizaciones })
     : new PostgresViajeRepository({ baseDeDatos });
 
   const repositorioOfertas = usaAdaptadoresFalsos
@@ -162,10 +166,6 @@ export function composeApplication(entorno) {
   const repositorioReglas = usaAdaptadoresFalsos
     ? new InMemoryReglaRepository()
     : new PostgresReglaRepository({ baseDeDatos });
-
-  const repositorioCotizaciones = usaAdaptadoresFalsos
-    ? new InMemoryCotizacionRepository()
-    : new PostgresCotizacionRepository({ baseDeDatos });
 
   const unidadDeTrabajo = usaAdaptadoresFalsos
     ? new InMemoryUnitOfWork({
