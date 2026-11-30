@@ -60,6 +60,11 @@ const esquemaEntorno = z
     OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
     OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
     OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
+    // Recorrido histórico (RF-20, ADR-0009): distancia mínima entre puntos
+    // guardados, días de retención y período del barrido que los borra.
+    RECORRIDO_DISTANCIA_MINIMA_M: z.coerce.number().int().min(0).max(1000).default(20),
+    RECORRIDO_RETENCION_DIAS: z.coerce.number().int().min(1).max(3650).default(90),
+    RECORRIDO_BARRIDO_MS: z.coerce.number().int().min(1000).default(3_600_000),
     // Integración con el servicio de reportes Python (ADR-0007). Sin
     // credencial, el endpoint de integración rechaza todas las llamadas.
     REPORTES_SERVICE_TOKEN: z

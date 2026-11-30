@@ -1,4 +1,6 @@
+import { PuntoRecorrido } from '../../../domain/entities/punto-recorrido.js';
 import { UbicacionChofer } from '../../../domain/entities/ubicacion-chofer.js';
+import { debeRegistrarPunto, faseDelRecorrido } from '../../../domain/services/recorrido.js';
 import { ROLES } from '../../../domain/entities/usuario.js';
 import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
 
@@ -13,7 +15,35 @@ export function crearActualizarUbicacionChofer({
   repositorioChoferes,
   repositorioUbicaciones,
   reloj,
+  repositorioViajes = null,
+  repositorioRecorridos = null,
+  distanciaMinimaM = 20,
 }) {
+  /**
+   * RF-20: con un viaje activo, la ubicación también se agrega al recorrido,
+   * salvo que esté a menos de `distanciaMinimaM` del punto anterior.
+   */
+  async function registrarEnRecorrido(chofer, ubicacion) {
+    if (!repositorioRecorridos || !chofer.viajeActivoId) return;
+
+    const viaje = await repositorioViajes.buscarPorId(chofer.viajeActivoId);
+    const fase = viaje ? faseDelRecorrido(viaje.estado) : null;
+    if (!fase) return;
+
+    const anterior = await repositorioRecorridos.ultimoPunto(viaje.id);
+    if (!debeRegistrarPunto({ anterior, fase, punto: ubicacion.punto, distanciaMinimaM })) return;
+
+    await repositorioRecorridos.agregar(
+      new PuntoRecorrido({
+        viajeId: viaje.id,
+        secuencia: (anterior?.secuencia ?? 0) + 1,
+        fase,
+        punto: ubicacion.punto,
+        registradaEn: ubicacion.actualizadaEn,
+      }),
+    );
+  }
+
   return async function actualizarUbicacionChofer({ choferId, solicitante, punto }) {
     if (solicitante?.rol !== ROLES.CHOFER || solicitante.usuarioId !== choferId) {
       throw new ErrorDeDominio(
@@ -39,6 +69,7 @@ export function crearActualizarUbicacionChofer({
     }
 
     await repositorioUbicaciones.guardar(ubicacion);
+    await registrarEnRecorrido(chofer, ubicacion);
 
     return ubicacion;
   };

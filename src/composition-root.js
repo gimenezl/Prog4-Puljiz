@@ -95,6 +95,9 @@ import { crearIniciarViaje } from './application/use-cases/viajes/iniciar-viaje.
 import { crearMarcarEnCamino } from './application/use-cases/viajes/marcar-en-camino.js';
 import { crearListarHistorial } from './application/use-cases/viajes/listar-historial.js';
 import { crearListarViajesActivos } from './application/use-cases/viajes/listar-viajes-activos.js';
+import { crearPurgarRecorridos } from './application/use-cases/viajes/purgar-recorridos.js';
+import { InMemoryRecorridoRepository } from './infrastructure/adapters/out/persistence/in-memory-recorrido-repository.js';
+import { PostgresRecorridoRepository } from './infrastructure/adapters/out/persistence/postgres-recorrido-repository.js';
 import { crearListarViajesFinalizadosPorZona } from './application/use-cases/integracion/listar-viajes-finalizados-por-zona.js';
 import { crearListarViajesDisponibles } from './application/use-cases/viajes/listar-viajes-disponibles.js';
 import { crearObtenerCobro } from './application/use-cases/viajes/obtener-cobro.js';
@@ -160,6 +163,11 @@ export function composeApplication(entorno) {
     ? new InMemoryUbicacionRepository()
     : new PostgresUbicacionRepository({ baseDeDatos });
 
+  // RF-20: recorrido histórico, en una tabla aparte de la ubicación vigente.
+  const repositorioRecorridos = usaAdaptadoresFalsos
+    ? new InMemoryRecorridoRepository({ repositorioViajes })
+    : new PostgresRecorridoRepository({ baseDeDatos });
+
   // RF-06: con PostgreSQL la búsqueda la resuelve PostGIS con el índice GiST.
   const buscadorDeChoferesCercanos = usaAdaptadoresFalsos
     ? new JavaScriptBuscadorDeChoferes({ repositorioChoferes, repositorioUbicaciones })
@@ -192,6 +200,7 @@ export function composeApplication(entorno) {
           repositorioTarifas,
           repositorioReglas,
           repositorioCotizaciones,
+          repositorioRecorridos,
         ],
       })
     : new PostgresUnitOfWork({ baseDeDatos });
@@ -495,6 +504,14 @@ export function composeApplication(entorno) {
     repositorioChoferes,
     repositorioUbicaciones,
     reloj,
+    repositorioViajes,
+    repositorioRecorridos,
+    distanciaMinimaM: entorno.RECORRIDO_DISTANCIA_MINIMA_M,
+  });
+  const purgarRecorridos = crearPurgarRecorridos({
+    repositorioRecorridos,
+    reloj,
+    retencionDias: entorno.RECORRIDO_RETENCION_DIAS,
   });
   const obtenerVehiculo = crearObtenerVehiculo({ repositorioVehiculos });
   const guardarVehiculo = crearGuardarVehiculo({
@@ -516,6 +533,7 @@ export function composeApplication(entorno) {
       cobros: () => repositorioCobros.verificarDisponibilidad(),
       vehiculos: () => repositorioVehiculos.verificarDisponibilidad(),
       ubicaciones: () => repositorioUbicaciones.verificarDisponibilidad(),
+      recorridos: () => repositorioRecorridos.verificarDisponibilidad(),
       zonas: () => repositorioZonas.verificarDisponibilidad(),
       tarifas: () => repositorioTarifas.verificarDisponibilidad(),
       reglas: () => repositorioReglas.verificarDisponibilidad(),
@@ -614,6 +632,8 @@ export function composeApplication(entorno) {
 
   let temporizadorBarrido = null;
 
+  let temporizadorRetencion = null;
+
   function iniciarBarridoOfertas() {
     if (temporizadorBarrido !== null) return;
 
@@ -623,15 +643,27 @@ export function composeApplication(entorno) {
       });
     }, entorno.OFERTA_BARRIDO_MS);
 
-    // No debe mantener vivo el proceso por sí solo.
+    // RF-20: retención del recorrido histórico (ADR-0009).
+    temporizadorRetencion = setInterval(() => {
+      purgarRecorridos()
+        .then((borrados) => {
+          if (borrados > 0) logger.info({ borrados }, 'Recorridos vencidos borrados');
+        })
+        .catch((error) => logger.error({ err: error }, 'Falló la retención de recorridos'));
+    }, entorno.RECORRIDO_BARRIDO_MS);
+
+    // No deben mantener vivo el proceso por sí solos.
     temporizadorBarrido.unref?.();
+    temporizadorRetencion.unref?.();
   }
 
   function detenerBarridoOfertas() {
     if (temporizadorBarrido === null) return;
 
     clearInterval(temporizadorBarrido);
+    clearInterval(temporizadorRetencion);
     temporizadorBarrido = null;
+    temporizadorRetencion = null;
   }
 
   async function shutdown() {
@@ -655,6 +687,8 @@ export function composeApplication(entorno) {
     repositorioCobros,
     repositorioVehiculos,
     repositorioUbicaciones,
+    repositorioRecorridos,
+    purgarRecorridos,
     repositorioZonas,
     repositorioTarifas,
     repositorioReglas,
