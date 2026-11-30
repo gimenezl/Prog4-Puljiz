@@ -18,6 +18,8 @@ para los tests. El composition root elige uno u otro con `ADAPTERS_MODE`.
 | Mapas / recorrido | `EstimadorDeRecorrido` | pendiente | pendiente |
 | Búsqueda geográfica | `Zonas` y `BuscadorDeChoferesCercanos` | pendiente | pendiente |
 | Cobro simulado | `SimuladorDeCobro` | pendiente | pendiente |
+| Simulación de reglas: datos | `FuenteDeSimulacion` | `simulacion/postgres-fuente-de-simulacion.js` | `simulacion/in-memory-fuente-de-simulacion.js` |
+| Simulación de reglas: ejecución | `EjecutorDeSimulacion` | `simulacion/ejecutor-en-worker.js` (final) | `simulacion/ejecutor-en-hilo-principal.js` (ingenua, solo para medir) |
 | Tiempo real | `Notificador` | pendiente | pendiente |
 | Almacenamiento | `AlmacenamientoDeArchivos` | pendiente | pendiente |
 
