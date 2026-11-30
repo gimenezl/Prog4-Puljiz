@@ -1197,7 +1197,7 @@ cierra de inmediato. Al arrancar se valida que
 
 - **Roles:** `CHOFER` (solo las propias).
 - **Parámetros de consulta:** `estado` (por defecto `PENDIENTE`).
-- **Éxito:** `200 OK` con `{ "ofertas": [ … ] }`. Las ofertas con `ahora ≥ venceEn` se informan como `VENCIDA` aunque el proceso de vencimiento no haya corrido.
+- **Éxito:** `200 OK` con `{ "ofertas": [ … ] }`. Las ofertas con `ahora ≥ venceEn` se informan como `VENCIDA` aunque el proceso de vencimiento no haya corrido. El parámetro `estado` filtra por el estado **persistido**: el listado por defecto (`PENDIENTE`) incluye ofertas vencidas con `estado: "VENCIDA"`, mientras que `estado=VENCIDA` solo devuelve las ya persistidas por el barrido. En todos los casos el campo `estado` de la respuesta es el estado efectivo.
 
 #### `POST /ofertas/{id}/aceptar`
 

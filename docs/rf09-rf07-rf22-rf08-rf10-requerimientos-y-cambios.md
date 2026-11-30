@@ -711,3 +711,57 @@ de prueba. No hace falta configurar nada a mano.
 - **Vencimiento perezoso:** aunque el barrido se retrase, `estadoEfectivo`
   impide aceptar una oferta vencida; el barrido solo persiste el estado y
   dispara el avance.
+
+## 13. Re-análisis del requerimiento (2026-11-29)
+
+> Esta sección se agregó tras una revisión nueva y completa del requerimiento
+> sobre el estado ya commiteado (`53beeab`). **No se modificó código** y **no se
+> hizo ningún commit**. El contenido de §1–§12 se conserva íntegramente.
+
+### 13.1 Alcance de la revisión
+
+Se volvieron a leer, contra RF-07 y RF-22, el motor de ofertas, la entidad
+`Oferta`, los cinco casos de uso de ofertas, la coherencia de la aceptación
+directa y de la cancelación, ambos repositorios, la migración 014, el arranque
+del servidor y el ciclo de vida del barrido. Se reproducen además todas las
+verificaciones locales (§13.4).
+
+### 13.2 Puntos verificados especialmente
+
+| Punto | Resultado |
+|---|---|
+| Arranque del barrido en el servidor | Confirmado: `src/main.js` llama a `composicion.iniciarBarridoOfertas()` justo después de `startHttpServer`. El temporizador usa `unref()` y se detiene en `composicion.shutdown`, registrado como `cerrarRecursos` del handler de señales. |
+| Lote del barrido (`lote = 100`) | No es pérdida de vencimientos: si hay más de 100 ofertas o viajes en una pasada, los restantes se procesan en la siguiente (5 s por defecto). Es consistencia eventual, no una brecha de RF-07/RF-22. |
+| Tope de candidatos (`BUSQUEDA_MAX_CANDIDATOS = 10`) | El conjunto de candidatos está definido por el contrato de `BuscadorDeChoferesCercanos` (RF-06/ADR-0006): hasta 10 elegibles dentro de `BUSQUEDA_RADIO_M`, del más cercano al más lejano (`docs/api.md` §5.5). RF-22 cierra cuando se agota **ese** conjunto. Choferes elegibles fuera del top-10 quedan fuera del alcance documentado; atenderlos exigiría cambiar el puerto para excluir/paginar los ya ofertados. |
+| Filtro `GET /ofertas?estado=VENCIDA` | El filtro se aplica al estado **persistido**; el campo `estado` de cada oferta devuelta sí es el **efectivo**. Por eso `?estado=PENDIENTE` (default) incluye ofertas vencidas informadas como `VENCIDA` antes de que corra el barrido, mientras que `?estado=VENCIDA` solo las muestra después de persistidas. Es una distinción de consulta, no de validez: una oferta vencida nunca es aceptable. |
+| Orden de bloqueo | `viaje → oferta → chofer` se respeta al aceptar oferta y en la aceptación directa; rechazo y cierre usan `viaje → oferta`. El barrido persiste vencimientos en una transacción y avanza cada viaje en otra. |
+| RF-22 sin chofer | `Viaje.marcarSinChoferesDisponibles` solo desde `SOLICITADO` sin chofer, fija `cerradoEn`, no genera cobro y la migración 014 lo exige. Sin reapertura. |
+
+### 13.3 Propuesta resultante
+
+La propuesta sigue siendo la implementada y commiteada: búsqueda secuencial,
+una oferta `PENDIENTE` por viaje, vencimiento calculado en el servidor con
+`estadoEfectivo` y persistido por un barrido en segundo plano, avance al
+siguiente candidato y cierre `SIN_CHOFERES_DISPONIBLES` al agotarse los
+candidatos o el plazo total. **No se propone ningún cambio de código** porque la
+revisión no encontró una inconsistencia con el requerimiento. Los límites
+anteriores quedan registrados como decisiones/alcance documentado; si se quiere
+que RF-22 agote *todos* los choferes elegibles del radio (no solo los 10 más
+cercanos), hay que aprobar antes un cambio del puerto
+`BuscadorDeChoferesCercanos` y de sus dos adaptadores.
+
+### 13.4 Verificación reproducida
+
+| Comando | Resultado observado el 2026-11-29 |
+|---|---|
+| `pnpm format:check` | OK. |
+| `pnpm lint` | OK. |
+| `pnpm test:unit` | 214/214. |
+| `pnpm test:integration` | 65/65; 5 suites PostgreSQL omitidas aquí. |
+| `pnpm test:db:up` → `pnpm test:integration:db` → `pnpm test:db:down` | 55/55 PostgreSQL reales, 0 fallos. |
+| `pnpm verificar` | 15 OK, 0 fallos, 3 omitidos (PM-10, PM-17, PM-18). |
+| `pnpm test:db:up` → `pnpm verificar:postgres` → `pnpm test:db:down` | 16 OK, 0 fallos, 2 omitidos (PM-17, PM-18). |
+
+El árbol de trabajo estaba limpio antes de esta sección; el único cambio de
+esta revisión es documental (esta sección y la precisión en `docs/api.md` §5.5).
+Queda pendiente la confirmación explícita para cualquier commit.
