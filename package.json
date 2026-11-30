@@ -22,6 +22,8 @@
     "verificar": "node scripts/verificar-requerimientos.js",
     "verificar:postgres": "node scripts/verificar-requerimientos.js --postgres",
     "medir:busqueda": "node scripts/medir-busqueda.js",
+    "carga:preparar": "node scripts/carga/preparar-datos.js",
+    "carga:medir": "node scripts/carga/medir-carga.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "audit:prod": "pnpm audit --prod",
