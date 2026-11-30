@@ -1,6 +1,6 @@
 # ADR-0008: La simulación de reglas de multiplicador corre en un worker thread
 
-- **Estado:** Aceptado (2026-11-30, con la medición aislada de este ADR; la medición bajo carga queda en `docs/mediciones.md`)
+- **Estado:** Aceptado (2026-11-30, con la medición aislada de este ADR y la medición bajo carga de `docs/mediciones.md` §2)
 - **Fecha:** 2026-11-30
 - **Participantes:** Lucas Gimenez, Guido Ayala, Enzo Vernet
 - **Tarjeta:** E4 · Simulador, carga y mediciones
@@ -54,6 +54,10 @@ Restricciones:
    y responde `503 SIMULACION_TIEMPO_AGOTADO`.
 6. **La versión ingenua está deshabilitada por defecto** (`SIMULACION_PERMITIR_BLOQUEANTE=false`):
    habilitarla en producción permitiría que un solo pedido congele el servidor.
+7. **La lectura de la base y el empaquetado van por páginas** de 5000 filas
+   (paginación por clave). Esto se agregó después de la primera medición bajo carga
+   (ver abajo): con una sola consulta, el hilo principal seguía bloqueándose aunque el
+   cálculo estuviera en el worker.
 
 ## Medición (aislada)
 
@@ -74,20 +78,41 @@ que también se midieron:
 
 - empaquetar 200 000 viajes en columnas: unos 17 ms (bajó de unos 60 ms al comparar el
   multiplicador con `Number` en vez de `BigInt`);
-- leer las filas de PostgreSQL: se mide bajo carga en `docs/mediciones.md`.
+- leer las filas de PostgreSQL: ver la medición bajo carga.
+
+## Medición bajo carga
+
+Detalle completo en `docs/mediciones.md` §2: 500 choferes cada 2 s, 20 pasajeros, una
+simulación cada 5 s, y 3 corridas de 40 s por variante.
+
+| Variante | `GET /health` p99 | Event loop máx | Ubicación p95 |
+|---|---|---|---|
+| Sin simulación (base) | 18–20 ms | 25–26 ms | 24–27 ms |
+| A. Hilo principal | **410–474 ms** | **529–582 ms** | 317–333 ms |
+| C. Worker, lectura por páginas | **19–20 ms** | **28–36 ms** | 27–29 ms |
+
+**Hallazgo:** la primera versión de C leía las 200 000 filas en una sola consulta. Bajo
+carga dio 244 ms de máximo en el event loop y 151 ms de p99 en `/health`: el cálculo
+estaba en el worker, pero crear 400 000 objetos en el hilo principal (y las pausas del
+recolector de basura para liberarlos) lo seguía bloqueando. La lectura y el empaquetado
+por páginas (decisión 7) lo bajaron a 35 ms. Mover el cálculo a otro hilo no alcanza si
+el hilo principal igual maneja todos los datos.
 
 ## Consecuencias
 
-- Un administrador simulando no frena a pasajeros ni choferes.
+- Un administrador simulando no frena a pasajeros ni choferes: con C, el servidor
+  responde como si no hubiera simulación.
 - La fórmula sigue teniendo una sola implementación.
 - Cada simulación paga unos 80 ms de arranque de worker; para un endpoint de uso
   ocasional es aceptable.
-- La lectura de la base y el empaquetado siguen en el hilo principal. Si el historial
-  crece mucho, son lo próximo a optimizar (paginando la lectura o moviéndola al worker).
+- Mientras hay simulaciones, el proceso usa unos 130 MiB más de RSS (columnas y heap del
+  worker).
+- El pedido completo tarda unos 2 s bajo carga, casi todo en leer las 40 páginas. Es un
+  endpoint del administrador: se prioriza no frenar a los demás sobre su latencia.
 
 ## Condición de revisión
 
 - Si la simulación se usa con frecuencia (varias por minuto) o el arranque del worker
   pasa a dominar el tiempo total: pasar a un pool de workers (alternativa D).
-- Si el rango típico supera el millón de viajes: leer por páginas o con un cursor de
-  PostgreSQL para no cargar todo en memoria.
+- Si el rango típico supera el millón de viajes: mover también la lectura al worker
+  (con su propia conexión) para no pagar las 200 páginas en el hilo principal.
