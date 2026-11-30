@@ -27,6 +27,8 @@ export function createViajesRouter({
   listarViajesDisponibles,
   listarHistorial,
   listarViajesActivos,
+  obtenerUbicacionDelViaje,
+  obtenerRecorridoDelViaje,
   autenticacionRequerida,
   limitadorViajes,
 }) {
@@ -117,6 +119,36 @@ export function createViajesRouter({
       });
 
       res.json({ cobro: cobro.aVistaPublica() });
+    }),
+  );
+
+  // RF-21: solo los participantes del viaje ven ubicación y recorrido.
+  router.get(
+    '/:id/ubicacion',
+    asyncHandler(async (req, res) => {
+      const ubicacion = await obtenerUbicacionDelViaje({
+        viajeId: validarIdentificador(req.params.id),
+        solicitante: req.autenticacion,
+      });
+
+      res.json({
+        ubicacion: {
+          punto: ubicacion.punto.aJSON(),
+          actualizadaEn: ubicacion.actualizadaEn.toISOString(),
+        },
+      });
+    }),
+  );
+
+  router.get(
+    '/:id/recorrido',
+    asyncHandler(async (req, res) => {
+      const puntos = await obtenerRecorridoDelViaje({
+        viajeId: validarIdentificador(req.params.id),
+        solicitante: req.autenticacion,
+      });
+
+      res.json({ puntos: puntos.map((punto) => punto.aVistaPublica()) });
     }),
   );
 

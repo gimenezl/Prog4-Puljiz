@@ -96,6 +96,10 @@ import { crearMarcarEnCamino } from './application/use-cases/viajes/marcar-en-ca
 import { crearListarHistorial } from './application/use-cases/viajes/listar-historial.js';
 import { crearListarViajesActivos } from './application/use-cases/viajes/listar-viajes-activos.js';
 import { crearPurgarRecorridos } from './application/use-cases/viajes/purgar-recorridos.js';
+import {
+  crearObtenerRecorridoDelViaje,
+  crearObtenerUbicacionDelViaje,
+} from './application/use-cases/viajes/ubicacion-del-viaje.js';
 import { InMemoryRecorridoRepository } from './infrastructure/adapters/out/persistence/in-memory-recorrido-repository.js';
 import { PostgresRecorridoRepository } from './infrastructure/adapters/out/persistence/postgres-recorrido-repository.js';
 import { crearListarViajesFinalizadosPorZona } from './application/use-cases/integracion/listar-viajes-finalizados-por-zona.js';
@@ -348,6 +352,14 @@ export function composeApplication(entorno) {
   const obtenerCobro = crearObtenerCobro({ repositorioViajes, repositorioCobros });
   const listarHistorial = crearListarHistorial({ repositorioViajes });
   const listarViajesActivos = crearListarViajesActivos({ repositorioViajes });
+  const obtenerUbicacionDelViaje = crearObtenerUbicacionDelViaje({
+    repositorioViajes,
+    repositorioUbicaciones,
+  });
+  const obtenerRecorridoDelViaje = crearObtenerRecorridoDelViaje({
+    repositorioViajes,
+    repositorioRecorridos,
+  });
   const listarViajesFinalizadosPorZona = crearListarViajesFinalizadosPorZona({
     repositorioZonas,
     repositorioViajes,
@@ -570,6 +582,8 @@ export function composeApplication(entorno) {
       listarViajesDisponibles,
       listarHistorial,
       listarViajesActivos,
+      obtenerUbicacionDelViaje,
+      obtenerRecorridoDelViaje,
     },
     ofertas: {
       listarOfertas,
