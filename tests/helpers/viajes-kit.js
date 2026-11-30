@@ -17,17 +17,25 @@ import { crearMarcarEnCamino } from '../../src/application/use-cases/viajes/marc
 import { crearObtenerCobro } from '../../src/application/use-cases/viajes/obtener-cobro.js';
 import { crearObtenerViaje } from '../../src/application/use-cases/viajes/obtener-viaje.js';
 import { Chofer } from '../../src/domain/entities/chofer.js';
+import { Cotizacion, ESTADOS_COTIZACION } from '../../src/domain/entities/cotizacion.js';
 import { ESTADOS_OFERTA, Oferta } from '../../src/domain/entities/oferta.js';
+import { FASES_RECORRIDO, PuntoRecorrido } from '../../src/domain/entities/punto-recorrido.js';
+import { ESTADOS_CONFIGURACION, Tarifa } from '../../src/domain/entities/tarifa.js';
+import { ESTADOS_VIAJE, Viaje } from '../../src/domain/entities/viaje.js';
 import { UbicacionChofer } from '../../src/domain/entities/ubicacion-chofer.js';
 import { Vehiculo } from '../../src/domain/entities/vehiculo.js';
+import { PuntoGeografico } from '../../src/domain/value-objects/punto-geografico.js';
 import { FixedClock } from '../../src/infrastructure/adapters/out/clock/fixed-clock.js';
 import { JavaScriptBuscadorDeChoferes } from '../../src/infrastructure/adapters/out/geografia/javascript-buscador-de-choferes.js';
 import { InMemoryIdGenerator } from '../../src/infrastructure/adapters/out/ids/in-memory-id-generator.js';
 import { SimuladorDeCobroEnMemoria } from '../../src/infrastructure/adapters/out/payments/simulador-de-cobro-en-memoria.js';
 import { InMemoryChoferRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-chofer-repository.js';
 import { InMemoryCobroRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-cobro-repository.js';
+import { InMemoryCotizacionRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-cotizacion-repository.js';
 import { InMemoryIdempotencyRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-idempotency-repository.js';
 import { InMemoryOfertaRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-oferta-repository.js';
+import { InMemoryRecorridoRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-recorrido-repository.js';
+import { InMemoryTarifaRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-tarifa-repository.js';
 import { InMemoryUbicacionRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-ubicacion-repository.js';
 import { InMemoryUnitOfWork } from '../../src/infrastructure/adapters/out/persistence/in-memory-unit-of-work.js';
 import { InMemoryVehiculoRepository } from '../../src/infrastructure/adapters/out/persistence/in-memory-vehiculo-repository.js';
@@ -39,6 +47,14 @@ export const TARIFA_DE_PRUEBA = Object.freeze({
   porKmCentavos: 50000,
   minimoCentavos: 150000,
   maximoCentavos: 1000000,
+});
+
+/** Tarifa publicada con la forma de la entidad, para RF-12. */
+export const TARIFA_FINAL_DE_PRUEBA = Object.freeze({
+  baseCentavos: 100000,
+  porKmCentavos: 50000,
+  porMinutoCentavos: 10000,
+  precioMaximoCentavos: 1000000,
 });
 
 export const ORIGEN = Object.freeze({ lat: -34.6037, lng: -58.3816 });
@@ -69,6 +85,9 @@ export function crearKitViajes({
   const repositorioClavesIdempotencia = new InMemoryIdempotencyRepository();
   const repositorioVehiculos = new InMemoryVehiculoRepository();
   const repositorioUbicaciones = new InMemoryUbicacionRepository();
+  const repositorioCotizaciones = new InMemoryCotizacionRepository();
+  const repositorioTarifas = new InMemoryTarifaRepository();
+  const repositorioRecorridos = new InMemoryRecorridoRepository({ repositorioViajes });
   const simuladorDeCobro = new SimuladorDeCobroEnMemoria();
   const unidadDeTrabajo = new InMemoryUnitOfWork({
     participantes: [
@@ -79,6 +98,9 @@ export function crearKitViajes({
       repositorioClavesIdempotencia,
       repositorioVehiculos,
       repositorioUbicaciones,
+      repositorioCotizaciones,
+      repositorioTarifas,
+      repositorioRecorridos,
     ],
   });
   const generadorIds = new InMemoryIdGenerator();
@@ -109,6 +131,9 @@ export function crearKitViajes({
     repositorioUbicaciones,
     repositorioCobros,
     repositorioClavesIdempotencia,
+    repositorioCotizaciones,
+    repositorioTarifas,
+    repositorioRecorridos,
     buscadorDeChoferesCercanos,
     motorOfertas,
     simuladorDeCobro,
@@ -152,6 +177,9 @@ export function crearKitViajes({
     finalizarViaje: crearFinalizarViaje({
       repositorioViajes,
       repositorioChoferes,
+      repositorioCotizaciones,
+      repositorioTarifas,
+      repositorioRecorridos,
       repositorioCobros,
       repositorioClavesIdempotencia,
       simuladorDeCobro,
@@ -326,6 +354,105 @@ export function crearKitViajes({
     });
 
     return { ...enCamino, viaje };
+  };
+
+  /** Publica una tarifa con la forma de la entidad para probar RF-12. */
+  kit.crearTarifaFinal = async (sobrescrituras = {}) => {
+    const datos = { ...TARIFA_FINAL_DE_PRUEBA, ...sobrescrituras };
+    const tarifa = new Tarifa({
+      id: generadorIds.generar(),
+      estado: ESTADOS_CONFIGURACION.PUBLICADA,
+      version: 1,
+      baseCentavos: datos.baseCentavos,
+      porKmCentavos: datos.porKmCentavos,
+      porMinutoCentavos: datos.porMinutoCentavos,
+      precioMaximoCentavos: datos.precioMaximoCentavos,
+      vigenteDesde: ahora,
+      publicadaPorId: generadorIds.generar(),
+      publicadaEn: ahora,
+      creadaEn: ahora,
+    });
+
+    await repositorioTarifas.crear(tarifa);
+    return tarifa;
+  };
+
+  /**
+   * Crea un viaje EN_CURSO con cotización confirmada, tarifa publicada y,
+   * opcionalmente, puntos de recorrido. Es el escenario de RF-12.
+   */
+  kit.crearViajeEnCursoConCotizacion = async ({
+    chofer,
+    tarifa: datosTarifa = {},
+    multiplicador = '1.2500',
+    precioFijadoCentavos = 500000,
+    distanciaEstimadaM = 3000,
+    iniciadoEn = new Date(ahora.getTime() - 600_000),
+    puntos = [],
+  } = {}) => {
+    const conductor = chofer ?? (await kit.crearChofer());
+    const tarifa =
+      datosTarifa instanceof Tarifa ? datosTarifa : await kit.crearTarifaFinal(datosTarifa);
+    const pasajeroId = kit.crearPasajero();
+    const cotizacion = new Cotizacion({
+      id: generadorIds.generar(),
+      pasajeroId,
+      origen: new PuntoGeografico(ORIGEN),
+      destino: new PuntoGeografico(DESTINO),
+      distanciaEstimadaM,
+      tiempoEstimadoS: 600,
+      zonaId: generadorIds.generar(),
+      solicitudesUsadas: 1,
+      choferesDisponiblesUsados: 1,
+      reglaId: generadorIds.generar(),
+      reglaVersion: 1,
+      tarifaId: tarifa.id,
+      tarifaVersion: 1,
+      multiplicador,
+      precioCentavos: precioFijadoCentavos,
+      parametrosConteo: { solicitudes: 1, choferesDisponibles: 1 },
+      calculadaEn: new Date(ahora.getTime() - 700_000),
+      venceEn: new Date(ahora.getTime() + 300_000),
+      estado: ESTADOS_COTIZACION.CONFIRMADA,
+    });
+
+    await repositorioCotizaciones.crear(cotizacion);
+
+    const viaje = new Viaje({
+      id: generadorIds.generar(),
+      pasajeroId,
+      origen: new PuntoGeografico(ORIGEN),
+      destino: new PuntoGeografico(DESTINO),
+      distanciaEstimadaM,
+      precioFijadoCentavos,
+      cotizacionId: cotizacion.id,
+      multiplicadorFijado: multiplicador,
+      choferId: conductor.usuarioId,
+      estado: ESTADOS_VIAJE.EN_CURSO,
+      solicitadoEn: new Date(iniciadoEn.getTime() - 300_000),
+      asignadoEn: new Date(iniciadoEn.getTime() - 200_000),
+      iniciadoEn,
+    });
+
+    await repositorioViajes.crear(viaje);
+    await kit.agregarPuntosDeRecorrido(viaje.id, puntos);
+
+    return { viaje, chofer: conductor, cotizacion, tarifa, pasajeroId };
+  };
+
+  /** Agrega puntos al recorrido del viaje; por defecto, fase EN_CURSO. */
+  kit.agregarPuntosDeRecorrido = async (viajeId, puntos = []) => {
+    for (const [indice, punto] of puntos.entries()) {
+      await repositorioRecorridos.agregar(
+        new PuntoRecorrido({
+          viajeId,
+          secuencia: punto.secuencia ?? indice + 1,
+          fase: punto.fase ?? FASES_RECORRIDO.EN_CURSO,
+          punto: { lat: punto.lat, lng: punto.lng },
+          registradaEn: punto.registradaEn ?? ahora,
+        }),
+      );
+    }
   };
 
   return kit;

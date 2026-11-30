@@ -556,15 +556,15 @@ funcion tarifaFinal(viaje, cotizacion, distanciaRealM, tiempoRealS) -> Dinero
     retornar minimo(calculado, viaje.precioFijado) // el pasajero nunca paga más de lo que vio
 ```
 
-> **Decisión de producto a confirmar en RF-12 (propuesta A).** RF-12 pide usar «el precio y el multiplicador fijados al confirmar», y RF-18 y RF-19 piden que el precio visto sea el que se paga. Hay tres lecturas posibles:
+> **Decisión implementada (Q18, opción A).** RF-12 pide usar «el precio y el multiplicador fijados al confirmar», y RF-18 y RF-19 piden que el precio visto sea el que se paga. Se implementó la opción A:
 >
 > | Opción | Cobro | Ventaja | Costo |
 > |---|---|---|---|
-> | **A (propuesta)** | El menor entre el calculado con el recorrido real y el `precioFijado`. | Nunca se cobra más de lo mostrado; un recorrido más corto cuesta menos. | Un desvío largo no se cobra de más. |
+> | **A (implementada)** | El menor entre el calculado con el recorrido real y el `precioFijado`. | Nunca se cobra más de lo mostrado; un recorrido más corto cuesta menos. | Un desvío largo no se cobra de más. |
 > | B | Siempre `precioFijado`. | Es lo más literal de «el precio que vio es el que paga». | El recorrido real no influye; RF-12 pierde sentido. |
 > | C | Siempre el calculado con el recorrido real, sin límite superior. | Refleja el recorrido real. | Puede superar lo que el pasajero vio. |
 >
-> En las tres, la demanda posterior **no** altera el cobro.
+> En las tres, la demanda posterior **no** altera el cobro. La implementación persiste `distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` en el viaje; si hay menos de dos puntos `EN_CURSO`, la distancia real cae a `distanciaEstimadaM` (Q9). Los viajes legacy sin cotización conservan `precioFijadoCentavos`. Ver ADR-0010.
 
 ### 7.4 Casos límite
 
@@ -578,7 +578,7 @@ funcion tarifaFinal(viaje, cotizacion, distanciaRealM, tiempoRealS) -> Dinero
 | Relación exactamente en un umbral | Umbral inferior da el mínimo; umbral superior da el máximo (comparaciones cerradas). |
 | La demanda cambia después de confirmar | No afecta: se usa `multiplicadorFijado`. |
 | Se publica una tarifa o regla nueva después de confirmar | No afecta: se usa la tarifa de la cotización. |
-| Faltan puntos para reconstruir el recorrido real | Sin resolver: Q9 (propuesta: usar la distancia estimada). |
+| Faltan puntos para reconstruir el recorrido real | Se usa `distanciaEstimadaM` (Q9): sin dos puntos `EN_CURSO` no hay tramo que medir. |
 
 ---
 
@@ -1165,7 +1165,7 @@ sequenceDiagram
 | Q6 | Orden de bloqueo global, nivel de aislamiento y mecanismo atómico definitivo (bloqueo de fila o escritura condicional). | El orden y las escrituras condicionales de la sección 9.1. | E3 · ADR de asignación y cancelación |
 | Q7 | Autenticación (JWT o sesiones), algoritmo de hash, y quién crea las cuentas de operador y administrador. | `credencial` es un hash. Las cuentas de operador y administrador las crea un administrador. | E0 · ADR de autenticación y permisos |
 | Q8 | Política de idempotencia: qué operaciones **exigen** clave, cuánto se recuerda, cómo se maneja un efecto fuera de la operación atómica. | Exigir clave al confirmar una cotización. Aceptar, cancelar y cobrar son idempotentes por su clave natural. | E1 · Política de idempotencia |
-| Q9 | Qué hacer si faltan puntos para reconstruir el recorrido real, y si «máximo permitido» (RF-12) es solo un tope de precio o también de distancia. | Sin puntos suficientes, usar la distancia estimada. El máximo es un tope de **precio**. | E4 · RF-12 y RF-20 |
+| Q9 | Qué hacer si faltan puntos para reconstruir el recorrido real, y si «máximo permitido» (RF-12) es solo un tope de precio o también de distancia. | Sin puntos suficientes, usar la distancia estimada. El máximo es un tope de **precio**. **Implementado en E4 · RF-12.** | E4 · RF-12 y RF-20 |
 | Q10 | Con qué estado cierra la cancelación del operador de soporte, y si el pasajero puede cancelar un viaje `EN_CURSO`. | Estado nuevo `CANCELADO_POR_SOPORTE`. El pasajero no puede cancelar en curso. | E3 · RF-09 y E5 · RF-15 |
 | Q11 | Si habilitar a un chofer exige tener un vehículo registrado. | Sí, lo exige. | E2 · RF-02 |
 | Q12 | Qué pasa si se inhabilita a un chofer con un viaje activo. | Se permite; el viaje continúa y el chofer queda `INHABILITADO` al terminar. Alternativa: rechazar la inhabilitación mientras esté ocupado. | E2 · RF-02 |
@@ -1174,7 +1174,7 @@ sequenceDiagram
 | Q15 | Fuente del reloj cuando hay más de una instancia del servidor. | Un reloj común, por ejemplo el de la base. | E3 · ADR de asignación y cancelación |
 | Q16 | Mecanismo de tiempo real (WebSocket o SSE) para RF-11. | No afecta al modelo: consume las transiciones de la sección 6. | E4 · Decisión de tiempo real |
 | Q17 | Cómo se estima la distancia y el tiempo de una cotización (puerto `EstimadorDeRecorrido`). | Lo calcula siempre el servidor. | E2 · ADR de precio dinámico y cotización |
-| Q18 | Criterio de la tarifa final (opciones A, B y C del §7.3). | Opción A. | E4 · RF-12 |
+| Q18 | Criterio de la tarifa final (opciones A, B y C del §7.3). | Opción A. **Implementada en E4 · RF-12 (ADR-0010).** | E4 · RF-12 |
 | Q19 | Mapeo de motivos de rechazo a respuestas de la API, y tabla de permisos por endpoint. | Los motivos lógicos del §9.1. | E0 · Contrato de API y permisos, y E1 · Errores y trazabilidad |
 
 ### 11.2 Valores a configurar

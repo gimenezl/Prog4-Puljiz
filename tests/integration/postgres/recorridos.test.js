@@ -21,14 +21,26 @@ describirPostgres('recorrido histórico en PostgreSQL (RF-20)', () => {
     const ahora = Date.now();
     const cierre = cerradoHaceDias === null ? null : new Date(ahora - cerradoHaceDias * DIA_MS);
     const referencia = cierre ?? new Date(ahora);
+    const finalizado = estado === 'FINALIZADO';
 
     await baseDeDatos.query(
       `INSERT INTO viajes (id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
          distancia_estimada_m, precio_fijado_centavos, chofer_id, estado, solicitado_en,
-         asignado_en, iniciado_en, cerrado_en)
+         asignado_en, iniciado_en, cerrado_en, distancia_real_m, tiempo_real_s,
+         tarifa_final_centavos)
        VALUES ($1, $2, -34.6037, -58.3816, -34.6083, -58.3712, 1200, 250000, $3, $4,
-         $5, $5, $5, $6)`,
-      [id, ids.pasajero, ids.chofer, estado, new Date(referencia.getTime() - 600_000), cierre],
+         $5, $5, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        ids.pasajero,
+        ids.chofer,
+        estado,
+        new Date(referencia.getTime() - 600_000),
+        cierre,
+        finalizado ? 1200 : null,
+        finalizado ? 600 : null,
+        finalizado ? 250000 : null,
+      ],
     );
     return id;
   }

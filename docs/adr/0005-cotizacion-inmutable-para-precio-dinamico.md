@@ -88,8 +88,10 @@ ruta legacy/provisional.
 - Hace falta una migración nueva con `zonas_de_demanda`, `reglas_multiplicador`,
   `tarifas` y `cotizaciones`, y agregar `cotizacion_id` y `multiplicador_fijado` a
   `viajes`. `precio-base.js` pasa a ser parte de `calcularPrecio` con multiplicador.
-- La tarifa final (RF-12) usa la misma función pero respeta el precio y el
-  multiplicador fijados.
+- La tarifa final (RF-12, ADR-0010) **ya está implementada**: reutiliza
+  `calcularPrecio` con la tarifa de la cotización y el `multiplicadorFijado`, y
+  cobra el menor entre el resultado y `precioFijadoCentavos`. La demanda, la
+  regla y la tarifa vigentes al finalizar no participan.
 - Las cotizaciones vencidas se acumulan: hay que definir una limpieza (por ejemplo,
   borrar las vencidas de más de un día que no tienen viaje).
 - Quedan como «valor inicial a configurar»: vigencia de la cotización, umbrales,

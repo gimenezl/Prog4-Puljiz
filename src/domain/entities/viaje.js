@@ -55,6 +55,11 @@ function validarEnteroNoNegativo(valor, mensaje) {
   return valor;
 }
 
+function validarEnteroOpcionalNoNegativo(valor, mensaje) {
+  if (valor === null || valor === undefined) return null;
+  return validarEnteroNoNegativo(valor, mensaje);
+}
+
 function validarFecha(valor, mensaje) {
   if (!(valor instanceof Date) || Number.isNaN(valor.getTime())) {
     throw new ErrorDeDominio('DATOS_INVALIDOS', mensaje);
@@ -113,6 +118,9 @@ export class Viaje {
   #asignadoEn;
   #iniciadoEn;
   #cerradoEn;
+  #distanciaRealM;
+  #tiempoRealS;
+  #tarifaFinalCentavos;
   #canceladoPorId;
   #motivoCancelacion;
 
@@ -131,6 +139,9 @@ export class Viaje {
     asignadoEn = null,
     iniciadoEn = null,
     cerradoEn = null,
+    distanciaRealM = null,
+    tiempoRealS = null,
+    tarifaFinalCentavos = null,
     canceladoPorId = null,
     motivoCancelacion = null,
   }) {
@@ -202,6 +213,30 @@ export class Viaje {
     this.#asignadoEn = validarFechaOpcional(asignadoEn, 'La fecha de asignación no es válida.');
     this.#iniciadoEn = validarFechaOpcional(iniciadoEn, 'La fecha de inicio no es válida.');
     this.#cerradoEn = validarFechaOpcional(cerradoEn, 'La fecha de cierre no es válida.');
+    this.#distanciaRealM = validarEnteroOpcionalNoNegativo(
+      distanciaRealM,
+      'La distancia real no es válida.',
+    );
+    this.#tiempoRealS = validarEnteroOpcionalNoNegativo(
+      tiempoRealS,
+      'El tiempo real no es válido.',
+    );
+    this.#tarifaFinalCentavos = validarEnteroOpcionalNoNegativo(
+      tarifaFinalCentavos,
+      'La tarifa final no es válida.',
+    );
+
+    if (
+      estado === ESTADOS_VIAJE.FINALIZADO &&
+      (this.#distanciaRealM === null ||
+        this.#tiempoRealS === null ||
+        this.#tarifaFinalCentavos === null)
+    ) {
+      throw new ErrorDeDominio(
+        'DATOS_INVALIDOS',
+        'Un viaje finalizado requiere distancia, tiempo y tarifa final.',
+      );
+    }
 
     if (
       (estado === ESTADOS_VIAJE.EN_CURSO || estado === ESTADOS_VIAJE.FINALIZADO) &&
@@ -275,6 +310,18 @@ export class Viaje {
     return this.#cerradoEn ? new Date(this.#cerradoEn) : null;
   }
 
+  get distanciaRealM() {
+    return this.#distanciaRealM;
+  }
+
+  get tiempoRealS() {
+    return this.#tiempoRealS;
+  }
+
+  get tarifaFinalCentavos() {
+    return this.#tarifaFinalCentavos;
+  }
+
   get canceladoPorId() {
     return this.#canceladoPorId;
   }
@@ -311,6 +358,9 @@ export class Viaje {
       asignadoEn: this.#asignadoEn,
       iniciadoEn: this.#iniciadoEn,
       cerradoEn: this.#cerradoEn,
+      distanciaRealM: this.#distanciaRealM,
+      tiempoRealS: this.#tiempoRealS,
+      tarifaFinalCentavos: this.#tarifaFinalCentavos,
       canceladoPorId: this.#canceladoPorId,
       motivoCancelacion: this.#motivoCancelacion,
       ...sobrescrituras,
@@ -332,6 +382,9 @@ export class Viaje {
       asignadoEn: validarFecha(ahora, 'La fecha de asignación no es válida.'),
       iniciadoEn: null,
       cerradoEn: null,
+      distanciaRealM: null,
+      tiempoRealS: null,
+      tarifaFinalCentavos: null,
       canceladoPorId: null,
       motivoCancelacion: null,
     });
@@ -364,15 +417,32 @@ export class Viaje {
     });
   }
 
-  /** Finaliza el viaje en curso y fija la fecha de cierre. */
-  finalizar(ahora) {
+  /**
+   * Finaliza el viaje en curso y fija la fecha de cierre.
+   *
+   * RF-12: junto con el cierre se guardan la distancia real, el tiempo real y
+   * la tarifa final calculados por el servidor. Si el contexto se omite, se
+   * conserva el comportamiento histórico (distancia estimada y precio fijado)
+   * para los viajes legacy sin cotización.
+   */
+  finalizar(ahora, { distanciaRealM, tiempoRealS, tarifaFinalCentavos } = {}) {
     if (this.#estado !== ESTADOS_VIAJE.EN_CURSO) {
       throw new ErrorDeDominio('TRANSICION_INVALIDA', 'Solo un viaje en curso puede finalizarse.');
     }
 
+    const cierre = validarFecha(ahora, 'La fecha de cierre no es válida.');
+    const distancia = distanciaRealM ?? this.#distanciaEstimadaM;
+    const tiempo =
+      tiempoRealS ??
+      Math.max(0, Math.round((cierre.getTime() - this.#iniciadoEn.getTime()) / 1000));
+    const tarifa = tarifaFinalCentavos ?? this.#precioFijadoCentavos;
+
     return this.#copia({
       estado: ESTADOS_VIAJE.FINALIZADO,
-      cerradoEn: validarFecha(ahora, 'La fecha de cierre no es válida.'),
+      cerradoEn: cierre,
+      distanciaRealM: validarEnteroNoNegativo(distancia, 'La distancia real no es válida.'),
+      tiempoRealS: validarEnteroNoNegativo(tiempo, 'El tiempo real no es válido.'),
+      tarifaFinalCentavos: validarEnteroNoNegativo(tarifa, 'La tarifa final no es válida.'),
     });
   }
 
@@ -479,6 +549,9 @@ export class Viaje {
       asignadoEn: this.#asignadoEn ? this.#asignadoEn.toISOString() : null,
       iniciadoEn: this.#iniciadoEn ? this.#iniciadoEn.toISOString() : null,
       cerradoEn: this.#cerradoEn ? this.#cerradoEn.toISOString() : null,
+      distanciaRealM: this.#distanciaRealM,
+      tiempoRealS: this.#tiempoRealS,
+      tarifaFinalCentavos: this.#tarifaFinalCentavos,
       canceladoPorId: this.#canceladoPorId,
       motivoCancelacion: this.#motivoCancelacion,
     };

@@ -225,6 +225,11 @@ test('finalizar cobra una sola vez y el cobro se consulta según el rol', async 
   assert.equal(finalizacion.cuerpo.cobro.estado, 'COBRADO');
   assert.equal(finalizacion.cuerpo.cobro.montoCentavos, creacion.cuerpo.viaje.precioFijadoCentavos);
   assert.equal(finalizacion.cuerpo.cobro.referencia, `SIM-${viajeId}`);
+  assert.equal(finalizacion.cuerpo.viaje.distanciaRealM, creacion.cuerpo.viaje.distanciaEstimadaM);
+  assert.equal(
+    finalizacion.cuerpo.viaje.tarifaFinalCentavos,
+    creacion.cuerpo.viaje.precioFijadoCentavos,
+  );
   assert.equal(composicion.simuladorDeCobro.cantidadLlamadas, 1);
 
   const reintento = await finalizarViaje(urlBase, chofer.token, viajeId, 'clave-final');

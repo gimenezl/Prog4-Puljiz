@@ -14,18 +14,26 @@ import { crearIniciarViaje } from '../../src/application/use-cases/viajes/inicia
 import { crearMarcarEnCamino } from '../../src/application/use-cases/viajes/marcar-en-camino.js';
 import { crearObtenerCobro } from '../../src/application/use-cases/viajes/obtener-cobro.js';
 import { Chofer } from '../../src/domain/entities/chofer.js';
+import { Cotizacion, ESTADOS_COTIZACION } from '../../src/domain/entities/cotizacion.js';
 import { ESTADOS_OFERTA, Oferta } from '../../src/domain/entities/oferta.js';
+import { FASES_RECORRIDO, PuntoRecorrido } from '../../src/domain/entities/punto-recorrido.js';
+import { ESTADOS_CONFIGURACION, Tarifa } from '../../src/domain/entities/tarifa.js';
 import { UbicacionChofer } from '../../src/domain/entities/ubicacion-chofer.js';
 import { ROLES, Usuario } from '../../src/domain/entities/usuario.js';
+import { ESTADOS_VIAJE, Viaje } from '../../src/domain/entities/viaje.js';
+import { PuntoGeografico } from '../../src/domain/value-objects/punto-geografico.js';
 import { SystemClock } from '../../src/infrastructure/adapters/out/clock/system-clock.js';
 import { PostgisBuscadorDeChoferes } from '../../src/infrastructure/adapters/out/geografia/postgis-buscador-de-choferes.js';
 import { CryptoIdGenerator } from '../../src/infrastructure/adapters/out/ids/crypto-id-generator.js';
 import { SimuladorDeCobroDeterminista } from '../../src/infrastructure/adapters/out/payments/simulador-de-cobro-determinista.js';
 import { PostgresChoferRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-chofer-repository.js';
 import { PostgresCobroRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-cobro-repository.js';
+import { PostgresCotizacionRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-cotizacion-repository.js';
 import { PostgresDatabase } from '../../src/infrastructure/adapters/out/persistence/postgres-database.js';
 import { PostgresIdempotencyRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-idempotency-repository.js';
 import { PostgresOfertaRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-oferta-repository.js';
+import { PostgresRecorridoRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-recorrido-repository.js';
+import { PostgresTarifaRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-tarifa-repository.js';
 import { PostgresUbicacionRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-ubicacion-repository.js';
 import { PostgresUnitOfWork } from '../../src/infrastructure/adapters/out/persistence/postgres-unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infrastructure/adapters/out/persistence/postgres-user-repository.js';
@@ -39,6 +47,7 @@ import {
   ORIGEN,
   RADIO_BUSQUEDA_M,
   TARIFA_DE_PRUEBA,
+  TARIFA_FINAL_DE_PRUEBA,
   VIGENCIA_UBICACION_MS,
 } from './viajes-kit.js';
 
@@ -70,6 +79,9 @@ export function crearKitPostgres({ max = 20 } = {}) {
   const repositorioCobros = new PostgresCobroRepository({ baseDeDatos });
   const repositorioVehiculos = new PostgresVehiculoRepository({ baseDeDatos });
   const repositorioUbicaciones = new PostgresUbicacionRepository({ baseDeDatos });
+  const repositorioCotizaciones = new PostgresCotizacionRepository({ baseDeDatos });
+  const repositorioTarifas = new PostgresTarifaRepository({ baseDeDatos });
+  const repositorioRecorridos = new PostgresRecorridoRepository({ baseDeDatos });
   const repositorioClavesIdempotencia = new PostgresIdempotencyRepository({ baseDeDatos });
   const simuladorDeCobro = new SimuladorDeCobroDeterminista();
   const unidadDeTrabajo = new PostgresUnitOfWork({ baseDeDatos });
@@ -99,6 +111,9 @@ export function crearKitPostgres({ max = 20 } = {}) {
     repositorioCobros,
     repositorioVehiculos,
     repositorioUbicaciones,
+    repositorioCotizaciones,
+    repositorioTarifas,
+    repositorioRecorridos,
     repositorioClavesIdempotencia,
     buscadorDeChoferesCercanos,
     motorOfertas,
@@ -174,6 +189,9 @@ export function crearKitPostgres({ max = 20 } = {}) {
     finalizarViaje: crearFinalizarViaje({
       repositorioViajes,
       repositorioChoferes,
+      repositorioCotizaciones,
+      repositorioTarifas,
+      repositorioRecorridos,
       repositorioCobros,
       repositorioClavesIdempotencia,
       simuladorDeCobro,
@@ -304,9 +322,145 @@ export function crearKitPostgres({ max = 20 } = {}) {
       return { ...enCamino, viaje };
     },
 
+    /** Publica una tarifa con la forma de la entidad para probar RF-12. */
+    async crearTarifaFinal(sobrescrituras = {}) {
+      const datos = { ...TARIFA_FINAL_DE_PRUEBA, ...sobrescrituras };
+      const administrador = await kit.crearUsuario({ rol: ROLES.ADMINISTRADOR });
+      const ahora = reloj.ahora();
+      const borrador = new Tarifa({
+        id: generadorIds.generar(),
+        baseCentavos: datos.baseCentavos,
+        porKmCentavos: datos.porKmCentavos,
+        porMinutoCentavos: datos.porMinutoCentavos,
+        precioMaximoCentavos: datos.precioMaximoCentavos,
+        creadaEn: ahora,
+      });
+
+      await repositorioTarifas.crear(borrador);
+
+      const aPublicar = new Tarifa({
+        id: borrador.id,
+        estado: ESTADOS_CONFIGURACION.PUBLICADA,
+        baseCentavos: datos.baseCentavos,
+        porKmCentavos: datos.porKmCentavos,
+        porMinutoCentavos: datos.porMinutoCentavos,
+        precioMaximoCentavos: datos.precioMaximoCentavos,
+        vigenteDesde: ahora,
+        publicadaPorId: administrador.id,
+        publicadaEn: ahora,
+        creadaEn: ahora,
+      });
+
+      return repositorioTarifas.publicar(aPublicar);
+    },
+
+    /**
+     * Crea un viaje EN_CURSO con cotización confirmada, tarifa publicada y,
+     * opcionalmente, puntos de recorrido. Es el escenario de RF-12 contra
+     * PostgreSQL.
+     */
+    async crearViajeEnCursoConCotizacion({
+      chofer,
+      pasajero,
+      tarifa: datosTarifa = {},
+      multiplicador = '1.2500',
+      precioFijadoCentavos = 500000,
+      distanciaEstimadaM = 3000,
+      iniciadoEn = new Date(Date.now() - 600_000),
+      puntos = [],
+    } = {}) {
+      const conductor = chofer ?? (await kit.crearChofer());
+      const duenio = pasajero ?? (await kit.crearUsuario());
+      const tarifa =
+        datosTarifa instanceof Tarifa ? datosTarifa : await kit.crearTarifaFinal(datosTarifa);
+      const ahora = reloj.ahora();
+      const zonaId = randomUUID();
+      const reglaId = randomUUID();
+
+      await baseDeDatos.query(
+        `INSERT INTO zonas_de_demanda (id, nombre, area, activa, creada_en)
+         VALUES ($1, $2,
+           ST_SetSRID(ST_GeomFromText(
+             'POLYGON((-58.5 -34.7, -58.3 -34.7, -58.3 -34.5, -58.5 -34.5, -58.5 -34.7))'
+           ), 4326)::geography,
+           TRUE, $3)`,
+        [zonaId, `zona-rf12-${zonaId}`, ahora],
+      );
+
+      await baseDeDatos.query(
+        `INSERT INTO reglas_multiplicador (
+           id, umbral_inferior, umbral_superior, multiplicador_minimo,
+           multiplicador_maximo, escala_multiplicador, creada_en
+         ) VALUES ($1, 0, 1, 1, 1, 0, $2)`,
+        [reglaId, ahora],
+      );
+
+      const cotizacion = new Cotizacion({
+        id: generadorIds.generar(),
+        pasajeroId: duenio.id,
+        origen: new PuntoGeografico(ORIGEN),
+        destino: new PuntoGeografico(DESTINO),
+        distanciaEstimadaM,
+        tiempoEstimadoS: 600,
+        zonaId,
+        solicitudesUsadas: 1,
+        choferesDisponiblesUsados: 1,
+        reglaId,
+        reglaVersion: 1,
+        tarifaId: tarifa.id,
+        tarifaVersion: tarifa.version,
+        multiplicador,
+        precioCentavos: precioFijadoCentavos,
+        parametrosConteo: { solicitudes: 1, choferesDisponibles: 1 },
+        calculadaEn: new Date(iniciadoEn.getTime() - 700_000),
+        venceEn: new Date(iniciadoEn.getTime() + 300_000),
+        estado: ESTADOS_COTIZACION.CONFIRMADA,
+      });
+
+      await repositorioCotizaciones.crear(cotizacion);
+
+      const viaje = new Viaje({
+        id: generadorIds.generar(),
+        pasajeroId: duenio.id,
+        origen: new PuntoGeografico(ORIGEN),
+        destino: new PuntoGeografico(DESTINO),
+        distanciaEstimadaM,
+        precioFijadoCentavos,
+        cotizacionId: cotizacion.id,
+        multiplicadorFijado: multiplicador,
+        choferId: conductor.usuario.id,
+        estado: ESTADOS_VIAJE.EN_CURSO,
+        solicitadoEn: new Date(iniciadoEn.getTime() - 300_000),
+        asignadoEn: new Date(iniciadoEn.getTime() - 200_000),
+        iniciadoEn,
+      });
+
+      await repositorioViajes.crear(viaje);
+      await kit.agregarPuntosDeRecorrido(viaje.id, puntos);
+
+      return { viaje, chofer: conductor, cotizacion, tarifa, pasajero: duenio };
+    },
+
+    /** Agrega puntos al recorrido del viaje; por defecto, fase EN_CURSO. */
+    async agregarPuntosDeRecorrido(viajeId, puntos = []) {
+      for (const [indice, punto] of puntos.entries()) {
+        await repositorioRecorridos.agregar(
+          new PuntoRecorrido({
+            viajeId,
+            secuencia: punto.secuencia ?? indice + 1,
+            fase: punto.fase ?? FASES_RECORRIDO.EN_CURSO,
+            punto: { lat: punto.lat, lng: punto.lng },
+            registradaEn: punto.registradaEn ?? reloj.ahora(),
+          }),
+        );
+      }
+    },
+
     async limpiar() {
       await baseDeDatos.query(
-        'TRUNCATE TABLE ofertas, ubicaciones_vigentes, vehiculos, cobros_simulados, claves_idempotencia, choferes, viajes, usuarios CASCADE',
+        `TRUNCATE TABLE puntos_recorrido, cotizaciones, ofertas, ubicaciones_vigentes,
+           vehiculos, cobros_simulados, claves_idempotencia, choferes, viajes,
+           reglas_multiplicador, tarifas, zonas_de_demanda, usuarios CASCADE`,
       );
     },
 

@@ -371,6 +371,9 @@ export function composeApplication(entorno) {
     crearFinalizarViaje({
       repositorioViajes,
       repositorioChoferes,
+      repositorioCotizaciones,
+      repositorioTarifas,
+      repositorioRecorridos,
       repositorioCobros,
       repositorioClavesIdempotencia,
       simuladorDeCobro,

@@ -685,9 +685,10 @@ COBRO_ID=$(jq -r '.cobro.id' /tmp/final.json)
 echo "Cobro: $COBRO_ID"
 ```
 
-**Esperado:** `200`; viaje `FINALIZADO` con `iniciadoEn` y `cerradoEn` no nulos;
-cobro `COBRADO`; monto igual al precio fijado; referencia determinista
-`SIM-<viajeId>`. El cobro sigue usando `precioFijadoCentavos` (D7).
+**Esperado:** `200`; viaje `FINALIZADO` con `iniciadoEn`, `cerradoEn`,
+`distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` no nulos; cobro `COBRADO`;
+monto igual a `tarifaFinalCentavos` (≤ `precioFijadoCentavos`); referencia
+determinista `SIM-<viajeId>`.
 
 Verificar el viaje y la liberación del chofer:
 
@@ -710,6 +711,107 @@ curl -s "$BASE/viajes/$VIAJE_ID/cobro" \
 ```
 
 **Esperado:** `200` con el mismo `cobro.id` y `referencia: "SIM-<viajeId>"`.
+
+---
+
+### PM-06b. Tarifa final sobre recorrido real (RF-12)
+
+**Objetivo:** verificar que al finalizar un viaje creado por cotización, la tarifa
+final se calcula en el servidor con el recorrido real, la tarifa de la cotización
+y el multiplicador fijado, y nunca supera el precio que vio el pasajero.
+
+> **Prerrequisito:** ejecuta PM-02, PM-03 (pero con flujo de cotización) y PM-04
+> usando la ruta completa: `POST /cotizaciones` → `POST /cotizaciones/{id}/confirmar`
+> → `POST /viajes/{id}/aceptar` → `/en-camino` → `/iniciar` → `/finalizar`.
+
+```bash
+# 1. Cotización (pasajero)
+CLAVE_COT="manual-cot-$(date +%s)-$RANDOM"
+COT_JSON=$(curl -s -X POST "$BASE/cotizaciones" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $TOKEN_PASAJERO" \
+  -H "Idempotency-Key: $CLAVE_COT" \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.6083,"lng":-58.3712}}')
+COT_ID=$(echo "$COT_JSON" | jq -r '.cotizacion.id')
+PRECIO_COT=$(echo "$COT_JSON" | jq -r '.cotizacion.precioCentavos')
+MULT_COT=$(echo "$COT_JSON" | jq -r '.cotizacion.multiplicador')
+echo "Cotización: $COT_ID  Precio: $PRECIO_COT  Multiplicador: $MULT_COT"
+
+# 2. Confirmar cotización (pasajero)
+CLAVE_CONF="manual-conf-$(date +%s)-$RANDOM"
+CONF_JSON=$(curl -s -X POST "$BASE/cotizaciones/$COT_ID/confirmar" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $TOKEN_PASAJERO" \
+  -H "Idempotency-Key: $CLAVE_CONF" \
+  -d '{}')
+VIAJE_ID=$(echo "$CONF_JSON" | jq -r '.viaje.id')
+echo "Viaje creado: $VIAJE_ID"
+
+# 3. Aceptar, en-camino, iniciar (chofer)
+curl -s -X POST "$BASE/viajes/$VIAJE_ID/aceptar" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" | jq -e '.viaje.estado == "ASIGNADO"'
+
+curl -s -X POST "$BASE/viajes/$VIAJE_ID/en-camino" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" | jq -e '.viaje.estado == "CHOFER_EN_CAMINO"'
+
+curl -s -X POST "$BASE/viajes/$VIAJE_ID/iniciar" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" | jq -e '.viaje.estado == "EN_CURSO" and .viaje.iniciadoEn != null'
+
+# 4. Finalizar con nueva clave
+CLAVE_FINAL_RF12="manual-final-rf12-$(date +%s)-$RANDOM"
+curl -s -o /tmp/final-rf12.json \
+  -X POST "$BASE/viajes/$VIAJE_ID/finalizar" \
+  -H "authorization: Bearer $TOKEN_CHOFER1" \
+  -H "Idempotency-Key: $CLAVE_FINAL_RF12"
+
+jq . /tmp/final-rf12.json
+
+DIST_REAL=$(jq -r '.viaje.distanciaRealM' /tmp/final-rf12.json)
+TIEMPO_REAL=$(jq -r '.viaje.tiempoRealS' /tmp/final-rf12.json)
+TARIFA_FINAL=$(jq -r '.viaje.tarifaFinalCentavos' /tmp/final-rf12.json)
+MONTO_COBRO=$(jq -r '.cobro.montoCentavos' /tmp/final-rf12.json)
+
+echo "Distancia real: $DIST_REAL m"
+echo "Tiempo real: $TIEMPO_REAL s"
+echo "Tarifa final: $TARIFA_FINAL centavos"
+echo "Monto cobro: $MONTO_COBRO centavos"
+```
+
+Validaciones:
+
+```bash
+# La respuesta trae los 3 campos nuevos
+jq -e --arg id "$VIAJE_ID" '
+  .viaje.id == $id and
+  .viaje.estado == "FINALIZADO" and
+  .viaje.distanciaRealM != null and
+  .viaje.tiempoRealS != null and
+  .viaje.tarifaFinalCentavos != null and
+  .cobro.estado == "COBRADO" and
+  .cobro.montoCentavos == .viaje.tarifaFinalCentavos
+' /tmp/final-rf12.json
+
+# Tarifa final ≤ precio fijado de la cotización (tope)
+jq -e --argjson precio "$PRECIO_COT" '
+  .viaje.tarifaFinalCentavos <= $precio
+' /tmp/final-rf12.json
+
+# El cobro usa la tarifa final, no el precio fijado
+jq -e '
+  .cobro.montoCentavos == .viaje.tarifaFinalCentavos
+' /tmp/final-rf12.json
+```
+
+**Esperado:**
+- Respuesta `200` con `viaje.distanciaRealM`, `viaje.tiempoRealS`,
+  `viaje.tarifaFinalCentavos` y `cobro.montoCentavos` = `tarifaFinalCentavos`.
+- `tarifaFinalCentavos ≤ precioFijadoCentavos` (el tope se respeta).
+- El monto del cobro **es la tarifa final**, no el precio fijado.
+- En la base, el viaje `FINALIZADO` tiene los 3 campos obligatorios.
+
+> **Nota:** si el recorrido simulado es muy corto (pocos metros), la tarifa final
+> será menor que el precio fijado. Si el recorrido fuera más largo, el tope
+> haría que la tarifa final iguale al precio fijado.
 
 ---
 
@@ -1562,6 +1664,7 @@ node --test --test-concurrency=1 \
 | Creación idempotente de viaje | PM-03 | `tests/unit/application/viajes/crear-viaje.test.js`, `tests/integration/viajes.test.js` |
 | Aceptación y transiciones | PM-04 | `tests/unit/application/viajes/aceptar-viaje.test.js`, `tests/unit/domain/viaje.test.js` |
 | Finalización y cobro idempotente | PM-06, PM-07 | `tests/unit/application/viajes/finalizar-viaje.test.js`, `tests/integration/cobros.test.js` |
+| **Tarifa final sobre recorrido real (RF-12)** | **PM-06b** | `tests/unit/domain/tarifa-final.test.js`, `tests/unit/application/viajes/finalizar-viaje.test.js`, `tests/integration/cotizaciones.test.js`, `tests/integration/postgres/postgres.test.js` |
 | Entidad de cobro | PM-06 | `tests/unit/domain/cobro-simulado.test.js` |
 | Unicidad y concurrencia en PostgreSQL | PM-08, PM-10 | `tests/integration/postgres/postgres.test.js`, `tests/integration/cobros.test.js` |
 | Autorización por recurso | PM-05, PM-09 | `tests/integration/authorization.test.js`, `tests/integration/cobros.test.js` |
@@ -1631,6 +1734,7 @@ Marcá cada caso al terminar:
 - [ ] PM-04 Aceptación y estado del chofer
 - [ ] PM-05 Autorización por recurso
 - [ ] PM-06 Finalización y cobro
+- [ ] PM-06b Tarifa final sobre recorrido real (RF-12)
 - [ ] PM-07 Replay de finalización
 - [ ] PM-08 Conflictos y unicidad del cobro
 - [ ] PM-09 Autorización del cobro

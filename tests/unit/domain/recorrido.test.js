@@ -3,7 +3,11 @@ import test from 'node:test';
 
 import { FASES_RECORRIDO, PuntoRecorrido } from '../../../src/domain/entities/punto-recorrido.js';
 import { ESTADOS_VIAJE } from '../../../src/domain/entities/viaje.js';
-import { debeRegistrarPunto, faseDelRecorrido } from '../../../src/domain/services/recorrido.js';
+import {
+  debeRegistrarPunto,
+  distanciaRecorridaM,
+  faseDelRecorrido,
+} from '../../../src/domain/services/recorrido.js';
 import { PuntoGeografico } from '../../../src/domain/value-objects/punto-geografico.js';
 
 const VIAJE_ID = '00000000-0000-4000-8000-000000000001';
@@ -103,4 +107,33 @@ test('el punto valida su fase y su secuencia', () => {
     punto: { lat: -34.6037, lng: -58.3816 },
     registradaEn: '2026-01-01T00:00:00.000Z',
   });
+});
+
+test('la distancia real suma solo los tramos EN_CURSO, en orden de secuencia', () => {
+  const crear = (secuencia, fase, lugar) =>
+    new PuntoRecorrido({
+      viajeId: VIAJE_ID,
+      secuencia,
+      fase,
+      punto: lugar,
+      registradaEn: new Date('2026-01-01T00:00:00Z'),
+    });
+
+  const puntos = [
+    crear(4, FASES_RECORRIDO.EN_CURSO, alNorte(250)),
+    crear(1, FASES_RECORRIDO.EN_CURSO, OBELISCO),
+    crear(3, FASES_RECORRIDO.ACERCAMIENTO, alNorte(900)),
+    crear(2, FASES_RECORRIDO.EN_CURSO, alNorte(100)),
+  ];
+
+  assert.equal(distanciaRecorridaM(puntos), 250);
+});
+
+test('sin dos puntos EN_CURSO se usa la distancia estimada (Q9)', () => {
+  assert.equal(distanciaRecorridaM([], { distanciaEstimadaM: 3000 }), 3000);
+  assert.equal(
+    distanciaRecorridaM([punto(FASES_RECORRIDO.EN_CURSO)], { distanciaEstimadaM: 3000 }),
+    3000,
+  );
+  assert.equal(distanciaRecorridaM([punto(FASES_RECORRIDO.EN_CURSO)]), 0);
 });

@@ -879,9 +879,15 @@ Ejemplo real de soporte cancelando un viaje solicitado:
   libera al chofer y registra y ejecuta el cobro simulado, todo en una sola
   transacción. Desde `ASIGNADO` o `CHOFER_EN_CAMINO` se rechaza con
   `409 TRANSICION_INVALIDA`; ya no se acepta el origen `ASIGNADO` legacy. El
-  monto es `precioFijadoCentavos` mientras E4 no defina la tarifa final (D7); el
-  cliente no envía importes. El simulador genera una referencia determinista
-  `SIM-<viajeId>`.
+  servidor calcula `distanciaRealM` con los puntos `EN_CURSO` del recorrido (si
+  hay menos de dos, usa `distanciaEstimadaM`) y `tiempoRealS` como
+  `cerradoEn − iniciadoEn`. La tarifa final se calcula con la misma función de la
+  estimación, la tarifa de la cotización y el `multiplicadorFijado`, y nunca
+  supera `precioFijadoCentavos` (opción A de `docs/modelo.md` §7.3); la demanda,
+  la regla y la tarifa vigentes al finalizar no participan. El cobro usa esa
+  tarifa final. Los viajes legacy sin `cotizacionId` conservan
+  `precioFijadoCentavos`. El cliente no envía importes. El simulador genera una
+  referencia determinista `SIM-<viajeId>`.
 - **Cuerpo:** ninguno.
 - **Éxito:** `200 OK`
 
@@ -902,6 +908,9 @@ Ejemplo real de soporte cancelando un viaje solicitado:
     "asignadoEn": "2026-11-18T22:40:14.826Z",
     "iniciadoEn": "2026-11-18T22:40:14.860Z",
     "cerradoEn": "2026-11-18T22:40:14.885Z",
+    "distanciaRealM": 4777,
+    "tiempoRealS": 0,
+    "tarifaFinalCentavos": 338850,
     "canceladoPorId": null,
     "motivoCancelacion": null
   },
@@ -1419,12 +1428,14 @@ ADR-0004 para la carrera aceptación-vs-cancelación.
   cancelación desde `CHOFER_EN_CAMINO`, por lo que `finalizar` no compite con
   ella en un origen válido; `iniciar` se serializa por la fila del viaje.
 
-**Tarifa final (pendiente E4).** Hoy `finalizar` cobra `precioFijadoCentavos`.
-Cuando existan el recorrido y los puntos `EN_CURSO`, E4 evaluará calcular
-`distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` (`docs/modelo.md` §7.3,
-opción A: nunca supera `precioFijadoCentavos`). Esos campos **no están** en la
-respuesta actual; `iniciadoEn` y `cerradoEn` sí. El cliente no envía distancia,
-tiempo ni importes.
+**Tarifa final (implementada en E4 · RF-12).** `finalizar` calcula
+`distanciaRealM` sumando los puntos `EN_CURSO` del recorrido y `tiempoRealS`
+como `cerradoEn − iniciadoEn`; con menos de dos puntos `EN_CURSO` usa
+`distanciaEstimadaM` (Q9). La tarifa final reutiliza `calcularPrecio` con la
+tarifa de la cotización y el `multiplicadorFijado`, y toma el menor entre el
+resultado y `precioFijadoCentavos` (`docs/modelo.md` §7.3, opción A). Esos tres
+campos están en la respuesta y el monto del cobro es la tarifa final. El cliente
+no envía distancia, tiempo ni importes.
 
 **Cancelación actor-aware.** Mantiene la ruta y el cuerpo `{ "motivo" }`
 actuales; el caso de uso decide según el vínculo con el viaje, no según el rol:
@@ -1526,7 +1537,7 @@ data: {"tipo":"viaje.ubicacion_chofer","ocurridoEn":"2026-11-30T18:40:14.000Z","
 
 ### 5.8 Cobro simulado
 
-El cobro simulado **ya existe**: se registra y se ejecuta dentro de `POST /viajes/{id}/finalizar` y se consulta con `GET /viajes/{id}/cobro` (§4.4). No hace falta un endpoint aparte para cobrar. Lo que queda para **E4 · tarifa y cobro** es que el monto pase a ser `tarifaFinalCentavos` en lugar de `precioFijadoCentavos` (§5.6 y §8, D24).
+El cobro simulado **ya existe**: se registra y se ejecuta dentro de `POST /viajes/{id}/finalizar` y se consulta con `GET /viajes/{id}/cobro` (§4.4). No hace falta un endpoint aparte para cobrar. Desde E4 · RF-12 el monto es `tarifaFinalCentavos`, calculado sobre el recorrido y el tiempo reales y acotado por `precioFijadoCentavos` (§5.6 y §8, D24).
 
 ### 5.9 Historial y soporte
 
@@ -1556,7 +1567,7 @@ Configuración (`src/infrastructure/config/env.js`):
 - **Roles:** solo el **servicio Python**, con `Authorization: Bearer <REPORTES_SERVICE_TOKEN>`. No acepta JWT de usuarios: un token de usuario recibe `401 NO_AUTENTICADO`. La comparación de la credencial es en tiempo constante.
 - **Parámetros de consulta:** `desde` y `hasta` (ISO-8601 **con zona horaria**, obligatorios; `desde` anterior a `hasta`; rango máximo `INTEGRACION_RANGO_MAX_DIAS`). El rango es semiabierto: incluye `desde` y excluye `hasta`, así dos semanas seguidas no cuentan dos veces el mismo viaje. Esquema estricto: otro parámetro da `400`.
 - **Descripción:** viajes `FINALIZADO` cuyo `cerradoEn` cae en el rango y cuya **cotización** es de la zona, del más viejo al más nuevo. La zona sale de la cotización porque es la que fijó el multiplicador; los viajes de la ruta legacy `POST /viajes` no tienen cotización ni zona, y no aparecen. La respuesta es una proyección con lista blanca de campos, **sin datos personales** (sin pasajero, chofer, nombres, emails ni ubicaciones).
-- **Campos:** `finalizadoEn` es `cerradoEn`; `duracionS` es `cerradoEn − iniciadoEn` en segundos; `multiplicador` es el `multiplicadorFijado` con cuatro decimales. Mientras no exista la tarifa final (RF-12), `tarifaFinalCentavos` es `precioFijadoCentavos`, que es lo que hoy se cobra al finalizar.
+- **Campos:** `finalizadoEn` es `cerradoEn`; `duracionS` es `cerradoEn − iniciadoEn` en segundos; `multiplicador` es el `multiplicadorFijado` con cuatro decimales; `tarifaFinalCentavos` es la tarifa final persistida al finalizar (RF-12), con fallback al precio fijado en viajes legacy sin ese atributo.
 - **Éxito:** `200 OK`
 
 ```json
@@ -1727,7 +1738,7 @@ Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR,
 | D4 | ~~Habilitar no exige vehículo.~~ **Resuelta.** | Habilitar exige un vehículo registrado (§6.4, Q11, propuesta). | Habilitar sin vehículo responde `409 CHOFER_SIN_VEHICULO`; el vehículo no se puede borrar. | Resuelta en E2 · RF-02 + RF-03 |
 | D5 | ~~Faltan estados del viaje.~~ **Resuelta.** | Nueve estados con transición `ASIGNADO → CHOFER_EN_CAMINO → EN_CURSO → FINALIZADO`, `iniciadoEn` y cancelación por chofer (§6.1). | El dominio, la migración 013, el repositorio y las rutas `/en-camino` e `/iniciar` implementan la máquina. Excepción cerrada: `asignar()` sobre terminal devuelve `VIAJE_NO_DISPONIBLE` (ADR-0004), no `TRANSICION_INVALIDA`. | Resuelta en E3; integración con ofertas completada (D2) |
 | D6 | ~~El pasajero no puede cancelar con el chofer en camino.~~ **Resuelta.** | El pasajero cancela en `SOLICITADO`, `ASIGNADO` y `CHOFER_EN_CAMINO` (§6.1). | Una sola ruta actor-aware: pasajero dueño o chofer asignado; el estado final lo decide el vínculo con el recurso, no el rol. Soporte se sumó en E5 (`CANCELADO_POR_SOPORTE`, también desde `EN_CURSO`). | Resuelta en E3 y E5 |
-| D7 | Atributos del viaje. | `iniciadoEn`, `distanciaRealM`, `tiempoRealS`, `tarifaFinal` (§4.10). | **`iniciadoEn` implementado** (migración 013, repositorio y vista pública). `distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` siguen pendientes: `finalizar` fija `cerradoEn` y cobra `precioFijadoCentavos`. | Parcial; lo restante es E4 · tarifa y cobro |
+| D7 | ~~Atributos del viaje.~~ **Resuelta.** | `iniciadoEn`, `distanciaRealM`, `tiempoRealS`, `tarifaFinal` (§4.10). | Implementado: migración 017, entidad, repositorio y vista pública. `finalizar` persiste `distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` y cobra la tarifa final. | Resuelta en E4 · RF-12 + RF-13 |
 | D8 | Nombre del precio. | `precioFijado` (§4.10). | `precioFijadoCentavos`. Se propone adoptar el sufijo `Centavos` en todos los montos de la API (§1) y alinear el modelo. | E2 · cotizar y confirmar |
 | D9 | ~~Tarifa provisional distinta de la del modelo.~~ **Resuelta para el flujo nuevo.** | `Tarifa` versionada con `base`, `porKm`, `porMinuto` y `precioMaximo`; sin mínimo (§4.7, §7.2). | La cotización usa la tarifa publicada en la base, con componente por minuto y sin mínimo. `POST /viajes` sigue usando las variables `TARIFA_*` y el mínimo histórico hasta que se retire. | Resuelta en E2 · RF-23 + RF-16 |
 | D10 | Soporte no ve usuarios. | El operador ve los datos básicos de los participantes de los viajes que atiende (§3). | `GET /usuarios/{id}` solo admite al propio usuario y al administrador; soporte recibe 403. | E5 · historial y soporte |
@@ -1744,7 +1755,7 @@ Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR,
 | D21 | Errores del parser fuera del límite global. | — | `express.json()` se ejecuta antes del rate limit global: un JSON mal formado o demasiado grande se rechaza sin contar para el límite y sin cabeceras `RateLimit`. | E1 · RF-01 y base transversal |
 | D22 | El límite global incluye `/health` y `/ready`. | — | El healthcheck de Docker y un monitor externo consumen cuota de la misma IP. Evaluar excluirlos del límite. | E1 · RF-01 y base transversal |
 | D23 | `GET /viajes/disponibles` sin paginación. | — | Devuelve hasta 50 viajes fijos; el caso de uso admite `limite`, pero la ruta no lo expone. El flujo de ofertas usa `GET /ofertas` con límite de 50 (D2); la ruta legacy conserva el límite fijo. | Resuelta para ofertas en E3 · RF-07 + RF-22 |
-| D24 | ~~Se finaliza sin pasar por `EN_CURSO`.~~ **Resuelta en el estado**; sigue el monto. | `EN_CURSO` → `FINALIZADO`, con tarifa final calculada sobre el recorrido real; el cobro nace `PENDIENTE` y se ejecuta después (§4.12, §6.1, §7.3). | `POST /viajes/{id}/finalizar` exige `EN_CURSO` y responde `"Solo un viaje en curso puede finalizarse."`; desde `ASIGNADO` o `CHOFER_EN_CAMINO` da `409`. Sigue cobrando `precioFijadoCentavos` en la misma transacción y el cobro queda `COBRADO` directamente. | Estado resuelto en E3; monto pendiente de E4 · tarifa y cobro |
+| D24 | ~~Se finaliza sin pasar por `EN_CURSO`.~~ **Resuelta.** | `EN_CURSO` → `FINALIZADO`, con tarifa final calculada sobre el recorrido real; el cobro nace `PENDIENTE` y se ejecuta después (§4.12, §6.1, §7.3). | `POST /viajes/{id}/finalizar` exige `EN_CURSO` y responde `"Solo un viaje en curso puede finalizarse."`; desde `ASIGNADO` o `CHOFER_EN_CAMINO` da `409`. Desde E4 · RF-12 calcula la tarifa final con el recorrido y el tiempo reales, la persiste y cobra ese monto en la misma transacción; el cobro queda `COBRADO`. | Resuelta en E3 (estado) y E4 · RF-12 + RF-13 (monto) |
 | D25 | Finalizar exige clave de idempotencia. | Q8 proponía que avanzar el viaje fuera idempotente solo por su clave natural. | Finalizar exige `Idempotency-Key`, porque además cobra. Se propone adoptarlo en el modelo y en la política de idempotencia (ya está en `docs/politica-de-idempotencia.md`). | E1 · RF-01 y base transversal |
 | D26 | El límite de viajes se evalúa antes que el rol. | — | En `/viajes`, el limitador corre antes de `crearAutorizacionPorRol`: un pasajero que llama a `/aceptar` o `/finalizar` recibe 403, pero consume cupo del límite de viajes de su IP. | E1 · RF-01 y base transversal |
 | D27 | `finalizar` sobre un viaje `SOLICITADO` responde 403. | Un estado que no admite la operación es `TRANSICION_INVALIDA` (§9.1). | Como el viaje no tiene chofer, el caso de uso responde `403 NO_AUTORIZADO` (`"Solo el chofer asignado puede finalizar este viaje."`) en lugar de `409`. | E3 · ofertas y asignación |

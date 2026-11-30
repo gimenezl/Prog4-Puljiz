@@ -50,12 +50,14 @@ describirPostgres('fuente de datos de la simulación de reglas (ADR-0008)', () =
 
     const cierre = new Date(cerradoEn);
     const inicio = new Date(cierre.getTime() - 600_000);
+    const finalizado = estado === 'FINALIZADO';
     await insertar(
       `INSERT INTO viajes (id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
          distancia_estimada_m, precio_fijado_centavos, cotizacion_id, multiplicador_fijado,
-         chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en)
+         chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en,
+         distancia_real_m, tiempo_real_s, tarifa_final_centavos)
        VALUES ($1, $2, -34.6037, -58.3816, -34.6083, -58.3712, 2500, 297500, $3, 1.5000,
-         $4, $5, $6, $6, $7, $8)`,
+         $4, $5, $6, $6, $7, $8, $9, $10, $11)`,
       [
         randomUUID(),
         ids.pasajero,
@@ -64,7 +66,10 @@ describirPostgres('fuente de datos de la simulación de reglas (ADR-0008)', () =
         estado,
         new Date(inicio.getTime() - 300_000),
         inicio,
-        estado === 'FINALIZADO' ? cierre : null,
+        finalizado ? cierre : null,
+        finalizado ? 2500 : null,
+        finalizado ? 600 : null,
+        finalizado ? 297500 : null,
       ],
     );
   }

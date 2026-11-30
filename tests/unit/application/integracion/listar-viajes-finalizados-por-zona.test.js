@@ -40,6 +40,9 @@ function viajeFinalizado({ cotizacionId, cerradoEn, estado = ESTADOS_VIAJE.FINAL
     asignadoEn: new Date(inicio.getTime() - 200_000),
     iniciadoEn: inicio,
     cerradoEn: finalizado ? cierre : null,
+    distanciaRealM: finalizado ? 1200 : null,
+    tiempoRealS: finalizado ? 840 : null,
+    tarifaFinalCentavos: finalizado ? 297500 : null,
   });
 }
 
