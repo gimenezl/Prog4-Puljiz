@@ -127,3 +127,26 @@ La primera versión del adaptador unía `ubicaciones_vigentes` con `choferes` me
 - **No es una medición con carga concurrente.** Las búsquedas son secuenciales y no hay escrituras de ubicación en simultáneo. El ADR-0006 pide además medir con **500 choferes actualizando cada 2 segundos**: queda para la tarjeta «E4 · Simulador, carga y mediciones».
 - **Una sola máquina, dentro de Docker en WSL2.** Los valores absolutos dependen del entorno. La comparación entre mecanismos es válida porque los dos corrieron en las mismas condiciones.
 - **El medidor de demanda de las cotizaciones todavía filtra en JavaScript** (mecanismo D). Según esta medición, con 5000 choferes cuesta ~13 veces más que PostGIS por cada cotización. Se recomienda migrarlo a una consulta con `ST_Covers` y el mismo patrón de subconsulta escalar.
+
+---
+
+## 2. Carga con 500 choferes y tarea pesada (ADR-0008)
+
+Tarjeta: E4 · Simulador, carga y mediciones.
+
+### 2.1 Hipótesis (escrita antes de medir)
+
+Esta sección se commiteó **antes** de correr la primera medición. Los resultados de §2.4 se comparan contra estos números sin ajustarlos.
+
+Escenario de carga: 500 choferes envían su ubicación cada 2 segundos y consultan sus ofertas; 20 pasajeros piden viajes de forma continua; un sondeo pide `GET /health` cada 50 ms. Sobre esa carga se comparan tres variantes:
+
+- **base:** solo la carga;
+- **ingenua:** la carga más una simulación de regla sobre 200 000 viajes cada 5 segundos, en el hilo principal (`estrategia=BLOQUEANTE`);
+- **final:** lo mismo, con la simulación en un worker thread (`estrategia=WORKER`).
+
+| # | Hipótesis | Umbral |
+|---|---|---|
+| H1 | Event loop del servidor: con la versión ingenua, el máximo atraso supera los 300 ms; con la final queda por debajo de 100 ms. | ingenua > 300 ms; final < 100 ms |
+| H2 | El endpoint liviano (`GET /health`) sigue respondiendo con la versión final y no con la ingenua. | p99 < 50 ms en base y final; p99 > 300 ms en ingenua |
+| H3 | **Tiempo máximo de asignación** (desde que se confirma hasta que el viaje está `ASIGNADO`): como los choferes consultan cada 2 s, debería alcanzar con un ciclo y medio. | p95 ≤ 3 s y p99 ≤ 5 s en base y final |
+| H4 | Los envíos de ubicación no se degradan con la versión final. | p95 < 100 ms en base y final |
