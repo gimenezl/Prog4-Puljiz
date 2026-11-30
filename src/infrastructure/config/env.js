@@ -40,6 +40,10 @@ const esquemaEntorno = z
     REGISTRO_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
     VIAJES_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
     VIAJES_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(30),
+    // Ubicación del chofer: límite por chofer (no por IP). 10 cada 10 s admite
+    // el envío cada 2 s con margen para reintentos.
+    UBICACION_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(10000),
+    UBICACION_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
 
     // Viajes: tarifa provisional en centavos. El cliente nunca informa importes.
     TARIFA_BASE_CENTAVOS: z.coerce.number().int().min(0).default(100000),
@@ -56,6 +60,12 @@ const esquemaEntorno = z
     OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
     OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
     OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
+    // Simulación de reglas de multiplicador (tarea pesada, ADR-0008).
+    SIMULACION_MAX_CONCURRENTES: z.coerce.number().int().min(1).max(16).default(2),
+    SIMULACION_TIMEOUT_MS: z.coerce.number().int().min(1000).default(30000),
+    SIMULACION_RANGO_MAX_DIAS: z.coerce.number().int().min(1).max(3660).default(366),
+    // Habilita la versión bloqueante solo para medir. Nunca en producción.
+    SIMULACION_PERMITIR_BLOQUEANTE: booleano,
     // Cotización por demanda (RF-16/RF-23): ventana de conteo, vigencia de la
     // cotización y velocidad media para estimar el tiempo de recorrido.
     DEMANDA_VENTANA_MS: z.coerce.number().int().min(1000).default(300000),

@@ -15,6 +15,7 @@ y el anterior pasa a estado «Reemplazado por ADR-XXXX».
 | [0005](0005-cotizacion-inmutable-para-precio-dinamico.md)      | Cotización inmutable y confirmación condicional para el precio dinámico | Aceptado  |
 | [0006](0006-postgis-para-busqueda-geografica.md)               | PostGIS con índice espacial para buscar choferes cercanos               | Aceptado  |
 | [0007](0007-servicio-python-integrado-por-http.md)             | Reportes en un servicio Python separado, integrado por HTTP             | Aceptado  |
+| [0008](0008-simulacion-de-reglas-en-worker-threads.md)         | La simulación de reglas de multiplicador corre en un worker thread      | Aceptado  |
 
 «Aceptado» significa que la decisión ya está en el código o el equipo la cerró.
 «Propuesto» significa que falta acordarla entre los tres o medirla; pasa a

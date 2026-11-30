@@ -16,8 +16,14 @@ import { createConfiguracionRouter } from './routes/configuracion.routes.js';
 import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createOfertasRouter } from './routes/ofertas.routes.js';
+import { createSimulacionesRouter } from './routes/simulaciones.routes.js';
+import { createMetricasRouter } from './routes/metricas.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
+
+function esEnvioDeUbicacion(req) {
+  return req.method === 'PUT' && req.path === '/choferes/yo/ubicacion';
+}
 
 /**
  * Adaptador de entrada HTTP. Recibe todas sus dependencias ya construidas.
@@ -32,6 +38,8 @@ export function createHttpApp({
   choferes,
   cotizaciones,
   configuracion,
+  simulaciones,
+  monitorDeProceso,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -60,6 +68,10 @@ export function createHttpApp({
     crearLimitador({
       windowMs: opcionesRateLimit.windowMs ?? 60_000,
       limit: opcionesRateLimit.limit ?? 300,
+      // La ubicación tiene su propio límite por chofer: muchos choferes detrás
+      // de una misma IP (una red móvil, el simulador de carga) no deben
+      // bloquearse entre sí por el límite global.
+      omitirSi: esEnvioDeUbicacion,
     }),
   );
 
@@ -79,6 +91,13 @@ export function createHttpApp({
       windowMs: opcionesRateLimit.viajes?.windowMs ?? 60_000,
       limit: opcionesRateLimit.viajes?.limit ?? 30,
       mensaje: 'Se superó el límite de operaciones sobre viajes. Intente más tarde.',
+    });
+    // Va después de la autenticación: la clave es el chofer, no la IP.
+    const limitadorUbicacion = crearLimitador({
+      windowMs: opcionesRateLimit.ubicacion?.windowMs ?? 10_000,
+      limit: opcionesRateLimit.ubicacion?.limit ?? 10,
+      mensaje: 'Se superó el límite de envíos de ubicación. Intente más tarde.',
+      claveDe: (req) => `chofer:${req.autenticacion.usuarioId}`,
     });
 
     app.use(
@@ -130,6 +149,7 @@ export function createHttpApp({
         createChoferesRouter({
           ...choferes,
           autenticacionRequerida,
+          limitadorUbicacion,
         }),
       );
     }
@@ -153,6 +173,24 @@ export function createHttpApp({
           autenticacionRequerida,
           limitadorViajes,
         }),
+      );
+    }
+
+    if (simulaciones) {
+      app.use(
+        '/admin/simulaciones',
+        createSimulacionesRouter({
+          ...simulaciones,
+          autenticacionRequerida,
+          limitadorViajes,
+        }),
+      );
+    }
+
+    if (monitorDeProceso) {
+      app.use(
+        '/admin/metricas',
+        createMetricasRouter({ monitorDeProceso, autenticacionRequerida }),
       );
     }
   }

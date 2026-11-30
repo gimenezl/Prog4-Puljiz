@@ -1,0 +1,1089 @@
+{
+  "fecha": "2026-11-30T18:06:16.150Z",
+  "entorno": {
+    "cpu": "Intel(R) Core(TM) i5-14400F",
+    "hilos": 16,
+    "memoriaGiB": 32,
+    "so": "Windows_NT 10.0.19045",
+    "node": "v24.19.0"
+  },
+  "opciones": {
+    "escenarios": [
+      "base",
+      "ingenua",
+      "final"
+    ],
+    "repeticiones": 3,
+    "duracionMs": 40000,
+    "calentamientoMs": 5000,
+    "periodoChoferMs": 2000,
+    "periodoSimulacionMs": 5000,
+    "puerto": 3200,
+    "salida": "docs\\mediciones-carga.json"
+  },
+  "corridas": [
+    {
+      "escenario": "base",
+      "repeticion": 1,
+      "ventanaS": 40,
+      "reqPorSegundo": 710,
+      "latenciasMs": {
+        "consultar-viaje": {
+          "n": 4747,
+          "p50": 6.8,
+          "p95": 20.7,
+          "p99": 25.4,
+          "max": 32.4
+        },
+        "ubicacion": {
+          "n": 9977,
+          "p50": 10.4,
+          "p95": 24.2,
+          "p99": 30.6,
+          "max": 43.9
+        },
+        "ofertas": {
+          "n": 9976,
+          "p50": 5,
+          "p95": 12.8,
+          "p99": 18.2,
+          "max": 34.1
+        },
+        "cotizar": {
+          "n": 493,
+          "p50": 15.6,
+          "p95": 34.8,
+          "p99": 42.9,
+          "max": 59.6
+        },
+        "confirmar": {
+          "n": 493,
+          "p50": 17.4,
+          "p95": 32,
+          "p99": 43.1,
+          "max": 71.5
+        },
+        "health": {
+          "n": 746,
+          "p50": 4.3,
+          "p95": 16.9,
+          "p99": 18.7,
+          "max": 24.6
+        },
+        "aceptar": {
+          "n": 494,
+          "p50": 12.4,
+          "p95": 24.2,
+          "p99": 36.5,
+          "max": 47.5
+        },
+        "recorrido": {
+          "n": 1482,
+          "p50": 9.1,
+          "p95": 20.3,
+          "p99": 25.2,
+          "max": 44.4
+        }
+      },
+      "asignacionMs": {
+        "n": 495,
+        "p50": 1081.2,
+        "p95": 2004.7,
+        "p99": 2079.7,
+        "max": 2164.8,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [],
+      "servidor": {
+        "desde": "2026-11-30T17:58:58.952Z",
+        "eventLoop": {
+          "muestras": 3258,
+          "p50Ms": 10.41,
+          "p99Ms": 21.99,
+          "maxMs": 26.21
+        },
+        "memoria": {
+          "rssMiB": 137.96,
+          "heapUsadoMiB": 40.97
+        }
+      }
+    },
+    {
+      "escenario": "ingenua",
+      "repeticion": 1,
+      "ventanaS": 40,
+      "reqPorSegundo": 691,
+      "latenciasMs": {
+        "aceptar": {
+          "n": 462,
+          "p50": 14.7,
+          "p95": 40.9,
+          "p99": 64.3,
+          "max": 73.5
+        },
+        "ubicacion": {
+          "n": 9965,
+          "p50": 11.9,
+          "p95": 322,
+          "p99": 493.8,
+          "max": 558.6
+        },
+        "recorrido": {
+          "n": 1392,
+          "p50": 9.6,
+          "p95": 28.5,
+          "p99": 44.4,
+          "max": 523.8
+        },
+        "ofertas": {
+          "n": 9965,
+          "p50": 5.7,
+          "p95": 37.1,
+          "p99": 63.2,
+          "max": 511.9
+        },
+        "consultar-viaje": {
+          "n": 4239,
+          "p50": 7.3,
+          "p95": 24.1,
+          "p99": 464.1,
+          "max": 536.2
+        },
+        "health": {
+          "n": 685,
+          "p50": 4.5,
+          "p95": 16.9,
+          "p99": 410,
+          "max": 499.4
+        },
+        "cotizar": {
+          "n": 459,
+          "p50": 21.1,
+          "p95": 397.8,
+          "p99": 583.9,
+          "max": 612.9
+        },
+        "confirmar": {
+          "n": 459,
+          "p50": 23.5,
+          "p95": 48.5,
+          "p99": 79.2,
+          "max": 582.9
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 2007.5,
+          "p95": 2200.6,
+          "p99": 2200.6,
+          "max": 2200.6
+        }
+      },
+      "asignacionMs": {
+        "n": 464,
+        "p50": 1174.3,
+        "p95": 2018.2,
+        "p99": 2250.6,
+        "max": 2572.5,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 462,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 487,
+          "viajes": 200045
+        },
+        {
+          "calculoMs": 444,
+          "viajes": 200100
+        },
+        {
+          "calculoMs": 485,
+          "viajes": 200158
+        },
+        {
+          "calculoMs": 442,
+          "viajes": 200217
+        },
+        {
+          "calculoMs": 511,
+          "viajes": 200279
+        },
+        {
+          "calculoMs": 449,
+          "viajes": 200336
+        },
+        {
+          "calculoMs": 494,
+          "viajes": 200396
+        },
+        {
+          "calculoMs": 524,
+          "viajes": 200450
+        },
+        {
+          "calculoMs": 474,
+          "viajes": 200499
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T17:59:46.833Z",
+        "eventLoop": {
+          "muestras": 2961,
+          "p50Ms": 10.54,
+          "p99Ms": 22.17,
+          "maxMs": 529.01
+        },
+        "memoria": {
+          "rssMiB": 280.2,
+          "heapUsadoMiB": 43.43
+        }
+      }
+    },
+    {
+      "escenario": "final",
+      "repeticion": 1,
+      "ventanaS": 40,
+      "reqPorSegundo": 708,
+      "latenciasMs": {
+        "ubicacion": {
+          "n": 9978,
+          "p50": 11.1,
+          "p95": 26.5,
+          "p99": 33.5,
+          "max": 44.5
+        },
+        "consultar-viaje": {
+          "n": 4769,
+          "p50": 7.4,
+          "p95": 21.7,
+          "p99": 28.1,
+          "max": 35.4
+        },
+        "ofertas": {
+          "n": 9969,
+          "p50": 5.3,
+          "p95": 16.3,
+          "p99": 26.9,
+          "max": 37.1
+        },
+        "health": {
+          "n": 748,
+          "p50": 4.1,
+          "p95": 16.6,
+          "p99": 19.2,
+          "max": 23.9
+        },
+        "cotizar": {
+          "n": 476,
+          "p50": 19,
+          "p95": 43.5,
+          "p99": 55,
+          "max": 71.8
+        },
+        "aceptar": {
+          "n": 476,
+          "p50": 13.8,
+          "p95": 39.5,
+          "p99": 59.6,
+          "max": 83.6
+        },
+        "recorrido": {
+          "n": 1428,
+          "p50": 9.8,
+          "p95": 28.1,
+          "p99": 43,
+          "max": 82.2
+        },
+        "confirmar": {
+          "n": 476,
+          "p50": 18.7,
+          "p95": 48.5,
+          "p99": 80.4,
+          "max": 123.4
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 2081.7,
+          "p95": 2605.2,
+          "p99": 2605.2,
+          "max": 2605.2
+        }
+      },
+      "asignacionMs": {
+        "n": 476,
+        "p50": 1151.7,
+        "p95": 1998.9,
+        "p99": 2081.4,
+        "max": 2135.7,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 589,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 609,
+          "viajes": 200046
+        },
+        {
+          "calculoMs": 591,
+          "viajes": 200102
+        },
+        {
+          "calculoMs": 789,
+          "viajes": 200162
+        },
+        {
+          "calculoMs": 597,
+          "viajes": 200217
+        },
+        {
+          "calculoMs": 596,
+          "viajes": 200281
+        },
+        {
+          "calculoMs": 616,
+          "viajes": 200340
+        },
+        {
+          "calculoMs": 637,
+          "viajes": 200403
+        },
+        {
+          "calculoMs": 601,
+          "viajes": 200458
+        },
+        {
+          "calculoMs": 555,
+          "viajes": 200511
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T18:00:37.707Z",
+        "eventLoop": {
+          "muestras": 3304,
+          "p50Ms": 10.43,
+          "p99Ms": 22.25,
+          "maxMs": 27.61
+        },
+        "memoria": {
+          "rssMiB": 275.32,
+          "heapUsadoMiB": 62.57
+        }
+      }
+    },
+    {
+      "escenario": "base",
+      "repeticion": 2,
+      "ventanaS": 40,
+      "reqPorSegundo": 710,
+      "latenciasMs": {
+        "ubicacion": {
+          "n": 9977,
+          "p50": 10.4,
+          "p95": 27.1,
+          "p99": 36.4,
+          "max": 48.5
+        },
+        "cotizar": {
+          "n": 497,
+          "p50": 17.1,
+          "p95": 39.5,
+          "p99": 48,
+          "max": 60.7
+        },
+        "health": {
+          "n": 747,
+          "p50": 4.1,
+          "p95": 16.8,
+          "p99": 19.6,
+          "max": 24.6
+        },
+        "ofertas": {
+          "n": 9977,
+          "p50": 5.4,
+          "p95": 13,
+          "p99": 16.8,
+          "max": 26.4
+        },
+        "consultar-viaje": {
+          "n": 4721,
+          "p50": 7,
+          "p95": 20.6,
+          "p99": 26.3,
+          "max": 34.3
+        },
+        "confirmar": {
+          "n": 497,
+          "p50": 16.2,
+          "p95": 29.7,
+          "p99": 36.9,
+          "max": 48.8
+        },
+        "aceptar": {
+          "n": 492,
+          "p50": 11.6,
+          "p95": 23.2,
+          "p99": 27.2,
+          "max": 44.2
+        },
+        "recorrido": {
+          "n": 1476,
+          "p50": 8.9,
+          "p95": 20,
+          "p99": 24.5,
+          "max": 40
+        }
+      },
+      "asignacionMs": {
+        "n": 495,
+        "p50": 1081.4,
+        "p95": 1992.3,
+        "p99": 2070.7,
+        "max": 2132.9,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [],
+      "servidor": {
+        "desde": "2026-11-30T18:01:28.598Z",
+        "eventLoop": {
+          "muestras": 3187,
+          "p50Ms": 10.56,
+          "p99Ms": 22.27,
+          "maxMs": 26.02
+        },
+        "memoria": {
+          "rssMiB": 141.88,
+          "heapUsadoMiB": 36.25
+        }
+      }
+    },
+    {
+      "escenario": "ingenua",
+      "repeticion": 2,
+      "ventanaS": 40,
+      "reqPorSegundo": 691,
+      "latenciasMs": {
+        "ofertas": {
+          "n": 9977,
+          "p50": 5.7,
+          "p95": 37.2,
+          "p99": 45,
+          "max": 554.6
+        },
+        "consultar-viaje": {
+          "n": 4253,
+          "p50": 7,
+          "p95": 24.4,
+          "p99": 487.4,
+          "max": 553.2
+        },
+        "ubicacion": {
+          "n": 9975,
+          "p50": 11.8,
+          "p95": 317.1,
+          "p99": 498.1,
+          "max": 578.1
+        },
+        "health": {
+          "n": 682,
+          "p50": 4.6,
+          "p95": 17.1,
+          "p99": 432.4,
+          "max": 513.5
+        },
+        "cotizar": {
+          "n": 457,
+          "p50": 22.2,
+          "p95": 449.7,
+          "p99": 582.1,
+          "max": 636.9
+        },
+        "aceptar": {
+          "n": 454,
+          "p50": 14,
+          "p95": 33.5,
+          "p99": 66.3,
+          "max": 605.7
+        },
+        "confirmar": {
+          "n": 457,
+          "p50": 21.8,
+          "p95": 54.7,
+          "p99": 111,
+          "max": 642.9
+        },
+        "recorrido": {
+          "n": 1362,
+          "p50": 9.2,
+          "p95": 27.7,
+          "p99": 69.9,
+          "max": 587.2
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 1953.1,
+          "p95": 2126.5,
+          "p99": 2126.5,
+          "max": 2126.5
+        }
+      },
+      "asignacionMs": {
+        "n": 453,
+        "p50": 1199.6,
+        "p95": 2040.4,
+        "p99": 2311.1,
+        "max": 2612.5,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 460,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 538,
+          "viajes": 200045
+        },
+        {
+          "calculoMs": 499,
+          "viajes": 200102
+        },
+        {
+          "calculoMs": 532,
+          "viajes": 200160
+        },
+        {
+          "calculoMs": 461,
+          "viajes": 200219
+        },
+        {
+          "calculoMs": 516,
+          "viajes": 200273
+        },
+        {
+          "calculoMs": 449,
+          "viajes": 200332
+        },
+        {
+          "calculoMs": 506,
+          "viajes": 200389
+        },
+        {
+          "calculoMs": 472,
+          "viajes": 200443
+        },
+        {
+          "calculoMs": 578,
+          "viajes": 200490
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T18:02:16.414Z",
+        "eventLoop": {
+          "muestras": 2947,
+          "p50Ms": 10.49,
+          "p99Ms": 22.58,
+          "maxMs": 541.59
+        },
+        "memoria": {
+          "rssMiB": 279.48,
+          "heapUsadoMiB": 42.8
+        }
+      }
+    },
+    {
+      "escenario": "final",
+      "repeticion": 2,
+      "ventanaS": 40,
+      "reqPorSegundo": 710,
+      "latenciasMs": {
+        "ubicacion": {
+          "n": 9981,
+          "p50": 10.5,
+          "p95": 28,
+          "p99": 36.9,
+          "max": 48.5
+        },
+        "consultar-viaje": {
+          "n": 4681,
+          "p50": 7,
+          "p95": 22.2,
+          "p99": 28.2,
+          "max": 37
+        },
+        "health": {
+          "n": 747,
+          "p50": 4.3,
+          "p95": 16.7,
+          "p99": 19.7,
+          "max": 24.9
+        },
+        "ofertas": {
+          "n": 9981,
+          "p50": 5,
+          "p95": 15.7,
+          "p99": 23.8,
+          "max": 34.7
+        },
+        "cotizar": {
+          "n": 499,
+          "p50": 16.9,
+          "p95": 40.8,
+          "p99": 53.9,
+          "max": 57.8
+        },
+        "confirmar": {
+          "n": 499,
+          "p50": 16.9,
+          "p95": 49.6,
+          "p99": 72.5,
+          "max": 123.6
+        },
+        "aceptar": {
+          "n": 498,
+          "p50": 12.1,
+          "p95": 32.3,
+          "p99": 44.3,
+          "max": 73.1
+        },
+        "recorrido": {
+          "n": 1494,
+          "p50": 8.6,
+          "p95": 23.8,
+          "p99": 36.2,
+          "max": 69.3
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 2056.3,
+          "p95": 2247.8,
+          "p99": 2247.8,
+          "max": 2247.8
+        }
+      },
+      "asignacionMs": {
+        "n": 498,
+        "p50": 1068.4,
+        "p95": 1957.3,
+        "p99": 2081.3,
+        "max": 2111.1,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 619,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 645,
+          "viajes": 200044
+        },
+        {
+          "calculoMs": 591,
+          "viajes": 200105
+        },
+        {
+          "calculoMs": 662,
+          "viajes": 200168
+        },
+        {
+          "calculoMs": 581,
+          "viajes": 200223
+        },
+        {
+          "calculoMs": 626,
+          "viajes": 200284
+        },
+        {
+          "calculoMs": 579,
+          "viajes": 200347
+        },
+        {
+          "calculoMs": 608,
+          "viajes": 200414
+        },
+        {
+          "calculoMs": 584,
+          "viajes": 200477
+        },
+        {
+          "calculoMs": 597,
+          "viajes": 200532
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T18:03:07.397Z",
+        "eventLoop": {
+          "muestras": 3256,
+          "p50Ms": 10.45,
+          "p99Ms": 22.02,
+          "maxMs": 36.18
+        },
+        "memoria": {
+          "rssMiB": 266.46,
+          "heapUsadoMiB": 76.34
+        }
+      }
+    },
+    {
+      "escenario": "base",
+      "repeticion": 3,
+      "ventanaS": 40,
+      "reqPorSegundo": 711,
+      "latenciasMs": {
+        "recorrido": {
+          "n": 1486,
+          "p50": 8.7,
+          "p95": 19.6,
+          "p99": 27.8,
+          "max": 37.5
+        },
+        "consultar-viaje": {
+          "n": 4759,
+          "p50": 6.9,
+          "p95": 20,
+          "p99": 23.2,
+          "max": 33.6
+        },
+        "ubicacion": {
+          "n": 9982,
+          "p50": 10.1,
+          "p95": 25.3,
+          "p99": 31.7,
+          "max": 45.5
+        },
+        "ofertas": {
+          "n": 9982,
+          "p50": 4.9,
+          "p95": 13.1,
+          "p99": 16.9,
+          "max": 23.2
+        },
+        "health": {
+          "n": 743,
+          "p50": 4.5,
+          "p95": 16.9,
+          "p99": 18.3,
+          "max": 30
+        },
+        "aceptar": {
+          "n": 495,
+          "p50": 11.3,
+          "p95": 23.4,
+          "p99": 31.8,
+          "max": 50.6
+        },
+        "cotizar": {
+          "n": 492,
+          "p50": 15.3,
+          "p95": 35.9,
+          "p99": 46.1,
+          "max": 50.3
+        },
+        "confirmar": {
+          "n": 492,
+          "p50": 15.6,
+          "p95": 30.5,
+          "p99": 48.7,
+          "max": 62.7
+        }
+      },
+      "asignacionMs": {
+        "n": 495,
+        "p50": 1085.8,
+        "p95": 1984.3,
+        "p99": 2081.6,
+        "max": 2155.6,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [],
+      "servidor": {
+        "desde": "2026-11-30T18:03:58.274Z",
+        "eventLoop": {
+          "muestras": 3252,
+          "p50Ms": 10.4,
+          "p99Ms": 22.04,
+          "maxMs": 25.13
+        },
+        "memoria": {
+          "rssMiB": 145.72,
+          "heapUsadoMiB": 25.37
+        }
+      }
+    },
+    {
+      "escenario": "ingenua",
+      "repeticion": 3,
+      "ventanaS": 40,
+      "reqPorSegundo": 690,
+      "latenciasMs": {
+        "consultar-viaje": {
+          "n": 4250,
+          "p50": 7.3,
+          "p95": 22.4,
+          "p99": 518.4,
+          "max": 581.9
+        },
+        "ubicacion": {
+          "n": 9971,
+          "p50": 10.8,
+          "p95": 333.1,
+          "p99": 520.9,
+          "max": 609.6
+        },
+        "ofertas": {
+          "n": 9971,
+          "p50": 5.7,
+          "p95": 41.6,
+          "p99": 49.4,
+          "max": 606.2
+        },
+        "health": {
+          "n": 690,
+          "p50": 4.3,
+          "p95": 16.3,
+          "p99": 474.1,
+          "max": 557.8
+        },
+        "cotizar": {
+          "n": 452,
+          "p50": 21.3,
+          "p95": 360.6,
+          "p99": 581.8,
+          "max": 668.1
+        },
+        "confirmar": {
+          "n": 452,
+          "p50": 23.7,
+          "p95": 60,
+          "p99": 638.3,
+          "max": 642.8
+        },
+        "aceptar": {
+          "n": 451,
+          "p50": 15.1,
+          "p95": 41.4,
+          "p99": 60,
+          "max": 629.3
+        },
+        "recorrido": {
+          "n": 1353,
+          "p50": 9.8,
+          "p95": 28.1,
+          "p99": 47.2,
+          "max": 597.7
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 2070.6,
+          "p95": 2165.8,
+          "p99": 2165.8,
+          "max": 2165.8
+        }
+      },
+      "asignacionMs": {
+        "n": 451,
+        "p50": 1226.1,
+        "p95": 2097.7,
+        "p99": 2491.4,
+        "max": 2683.8,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 566,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 550,
+          "viajes": 200046
+        },
+        {
+          "calculoMs": 502,
+          "viajes": 200100
+        },
+        {
+          "calculoMs": 578,
+          "viajes": 200155
+        },
+        {
+          "calculoMs": 489,
+          "viajes": 200213
+        },
+        {
+          "calculoMs": 570,
+          "viajes": 200269
+        },
+        {
+          "calculoMs": 496,
+          "viajes": 200330
+        },
+        {
+          "calculoMs": 527,
+          "viajes": 200383
+        },
+        {
+          "calculoMs": 452,
+          "viajes": 200441
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T18:04:46.115Z",
+        "eventLoop": {
+          "muestras": 3047,
+          "p50Ms": 10.35,
+          "p99Ms": 23.67,
+          "maxMs": 581.96
+        },
+        "memoria": {
+          "rssMiB": 277.33,
+          "heapUsadoMiB": 55.33
+        }
+      }
+    },
+    {
+      "escenario": "final",
+      "repeticion": 3,
+      "ventanaS": 40,
+      "reqPorSegundo": 709,
+      "latenciasMs": {
+        "ubicacion": {
+          "n": 9995,
+          "p50": 11.2,
+          "p95": 28.5,
+          "p99": 36.3,
+          "max": 43
+        },
+        "ofertas": {
+          "n": 9995,
+          "p50": 5.6,
+          "p95": 15.8,
+          "p99": 23.3,
+          "max": 34.3
+        },
+        "consultar-viaje": {
+          "n": 4698,
+          "p50": 7.3,
+          "p95": 21.5,
+          "p99": 29,
+          "max": 37.2
+        },
+        "health": {
+          "n": 749,
+          "p50": 4.5,
+          "p95": 17.2,
+          "p99": 19.4,
+          "max": 24.4
+        },
+        "cotizar": {
+          "n": 485,
+          "p50": 18.7,
+          "p95": 41.9,
+          "p99": 55.6,
+          "max": 56
+        },
+        "confirmar": {
+          "n": 485,
+          "p50": 25.3,
+          "p95": 57.6,
+          "p99": 84.2,
+          "max": 111.3
+        },
+        "aceptar": {
+          "n": 482,
+          "p50": 13.3,
+          "p95": 33,
+          "p99": 44.9,
+          "max": 49.6
+        },
+        "recorrido": {
+          "n": 1443,
+          "p50": 10,
+          "p95": 26.2,
+          "p99": 35.3,
+          "max": 64.6
+        },
+        "simulacion": {
+          "n": 8,
+          "p50": 2078.6,
+          "p95": 3133.3,
+          "p99": 3133.3,
+          "max": 3133.3
+        }
+      },
+      "asignacionMs": {
+        "n": 481,
+        "p50": 1109.7,
+        "p95": 2018.2,
+        "p99": 2112.9,
+        "max": 2254.2,
+        "sinAsignar": 0
+      },
+      "errores": {},
+      "simulaciones": [
+        {
+          "calculoMs": 600,
+          "viajes": 200000
+        },
+        {
+          "calculoMs": 630,
+          "viajes": 200045
+        },
+        {
+          "calculoMs": 611,
+          "viajes": 200102
+        },
+        {
+          "calculoMs": 624,
+          "viajes": 200169
+        },
+        {
+          "calculoMs": 609,
+          "viajes": 200230
+        },
+        {
+          "calculoMs": 751,
+          "viajes": 200286
+        },
+        {
+          "calculoMs": 639,
+          "viajes": 200357
+        },
+        {
+          "calculoMs": 613,
+          "viajes": 200415
+        },
+        {
+          "calculoMs": 718,
+          "viajes": 200481
+        }
+      ],
+      "servidor": {
+        "desde": "2026-11-30T18:05:34.107Z",
+        "eventLoop": {
+          "muestras": 3336,
+          "p50Ms": 10.39,
+          "p99Ms": 23.15,
+          "maxMs": 28.64
+        },
+        "memoria": {
+          "rssMiB": 277.64,
+          "heapUsadoMiB": 74.08
+        }
+      }
+    }
+  ]
+}

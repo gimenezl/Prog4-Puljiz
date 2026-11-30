@@ -214,6 +214,7 @@ Endpoints:
 | `PUT` | `/choferes/yo/vehiculo` | `CHOFER`; crea o edita su vehículo |
 | `PUT` | `/choferes/yo/ubicacion` | `CHOFER` habilitado |
 | `PATCH` | `/choferes/:usuarioId/habilitacion` | `ADMINISTRADOR`; exige vehículo para habilitar |
+| `POST` | `/admin/simulaciones/regla-multiplicador` | `ADMINISTRADOR`; cuánto se hubiera cobrado con una regla propuesta (worker thread, ADR-0008) |
 
 - Las contraseñas se almacenan con **bcrypt** (`PASSWORD_HASH_COST`, por defecto
   12). Nunca se guardan, devuelven ni registran en texto plano.
