@@ -526,7 +526,7 @@ no ampliar el rango de bloqueo.
 
 `Viaje.marcarSinChoferesDisponibles(ahora)` solo aplica a un viaje `SOLICITADO`
 sin chofer y fija `cerradoEn`. El viaje queda terminal, sin `choferId`, y la
-migración 014 exige `cerrado_en` para ese estado. Los caminos que lo producen:
+migración 015 exige `cerrado_en` para ese estado. Los caminos que lo producen:
 
 - el barrido agota los candidatos después de haber ofrecido;
 - vence la última oferta y no hay siguiente candidato;
@@ -575,7 +575,7 @@ ahora es coherente con las ofertas:
 
 ### 12.6 Persistencia y migración
 
-`db/migrations/014_ofertas.sql` crea la tabla `ofertas` y es idempotente:
+`db/migrations/015_ofertas.sql` crea la tabla `ofertas` y es idempotente:
 
 - columnas: `id`, `viaje_id`, `chofer_id`, `orden`, `estado`, `creada_en`,
   `vence_en`, `respondida_en`;
@@ -689,7 +689,7 @@ de prueba. No hace falta configurar nada a mano.
   `ofertas.schemas.js`.
 - Composición: `src/composition-root.js`, `src/main.js`,
   `src/infrastructure/config/env.js`, `.env.example`.
-- Base: `db/migrations/014_ofertas.sql`.
+- Base: `db/migrations/015_ofertas.sql`.
 - Pruebas: las listadas en §12.8 y los kits
   `tests/helpers/{viajes,postgres}-kit.js`.
 
@@ -722,7 +722,7 @@ de prueba. No hace falta configurar nada a mano.
 
 Se volvieron a leer, contra RF-07 y RF-22, el motor de ofertas, la entidad
 `Oferta`, los cinco casos de uso de ofertas, la coherencia de la aceptación
-directa y de la cancelación, ambos repositorios, la migración 014, el arranque
+directa y de la cancelación, ambos repositorios, la migración 015, el arranque
 del servidor y el ciclo de vida del barrido. Se reproducen además todas las
 verificaciones locales (§13.4).
 
@@ -735,7 +735,7 @@ verificaciones locales (§13.4).
 | Tope de candidatos (`BUSQUEDA_MAX_CANDIDATOS = 10`) | El conjunto de candidatos está definido por el contrato de `BuscadorDeChoferesCercanos` (RF-06/ADR-0006): hasta 10 elegibles dentro de `BUSQUEDA_RADIO_M`, del más cercano al más lejano (`docs/api.md` §5.5). RF-22 cierra cuando se agota **ese** conjunto. Choferes elegibles fuera del top-10 quedan fuera del alcance documentado; atenderlos exigiría cambiar el puerto para excluir/paginar los ya ofertados. |
 | Filtro `GET /ofertas?estado=VENCIDA` | El filtro se aplica al estado **persistido**; el campo `estado` de cada oferta devuelta sí es el **efectivo**. Por eso `?estado=PENDIENTE` (default) incluye ofertas vencidas informadas como `VENCIDA` antes de que corra el barrido, mientras que `?estado=VENCIDA` solo las muestra después de persistidas. Es una distinción de consulta, no de validez: una oferta vencida nunca es aceptable. |
 | Orden de bloqueo | `viaje → oferta → chofer` se respeta al aceptar oferta y en la aceptación directa; rechazo y cierre usan `viaje → oferta`. El barrido persiste vencimientos en una transacción y avanza cada viaje en otra. |
-| RF-22 sin chofer | `Viaje.marcarSinChoferesDisponibles` solo desde `SOLICITADO` sin chofer, fija `cerradoEn`, no genera cobro y la migración 014 lo exige. Sin reapertura. |
+| RF-22 sin chofer | `Viaje.marcarSinChoferesDisponibles` solo desde `SOLICITADO` sin chofer, fija `cerradoEn`, no genera cobro y la migración 015 lo exige. Sin reapertura. |
 
 ### 13.3 Propuesta resultante
 

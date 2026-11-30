@@ -62,7 +62,7 @@ Archivos principales:
 | Casos de uso | `src/application/use-cases/ofertas/{iniciar-busqueda-oferta,barrido-ofertas,aceptar-oferta,rechazar-oferta,listar-ofertas}.js` |
 | Adaptadores | `src/infrastructure/adapters/out/persistence/{in-memory,postgres}-oferta-repository.js`, `ofertas.routes.js`, `ofertas.schemas.js` |
 | Composición | `src/composition-root.js`, `src/main.js`, `src/infrastructure/config/env.js` |
-| Base | `db/migrations/014_ofertas.sql` |
+| Base | `db/migrations/015_ofertas.sql` |
 
 ### Estados de la oferta
 
@@ -116,7 +116,7 @@ personales del pasajero.
 | `BUSQUEDA_MAX_CANDIDATOS` | `10` | Tope de elegibles devueltos por el buscador (RF-06). |
 | `BUSQUEDA_RADIO_M` | `5000` | Radio de búsqueda. |
 
-`db/migrations/014_ofertas.sql` crea la tabla `ofertas` (idempotente) con FKs,
+`db/migrations/015_ofertas.sql` crea la tabla `ofertas` (idempotente) con FKs,
 checks de estado/vigencia/respuesta, unicidad `(viaje_id, chofer_id)` y
 `(viaje_id, orden)`, el índice parcial de `PENDIENTE`, índices para el listado y
 el barrido, y exige `cerrado_en` para `SIN_CHOFERES_DISPONIBLES`.
