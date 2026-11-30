@@ -9,6 +9,9 @@ const TIEMPO_LIMITE_POR_DEFECTO_MS = 10_000;
  */
 export function createShutdownHandler({
   servidor,
+  // Conexiones que no terminan solas (streams SSE): se cortan antes de cerrar
+  // el servidor, que si no esperaría hasta el tiempo límite.
+  cerrarConexionesEnVivo = () => {},
   cerrarRecursos = async () => {},
   logger,
   timeoutMs = TIEMPO_LIMITE_POR_DEFECTO_MS,
@@ -28,6 +31,12 @@ export function createShutdownHandler({
       temporizador.unref();
 
       const errores = [];
+
+      try {
+        cerrarConexionesEnVivo();
+      } catch (error) {
+        errores.push(error);
+      }
 
       try {
         await closeHttpServer(servidor);

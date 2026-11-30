@@ -25,6 +25,7 @@ async function iniciar() {
 
     const shutdown = createShutdownHandler({
       servidor,
+      cerrarConexionesEnVivo: composicion.cerrarConexionesEnVivo,
       cerrarRecursos: composicion.shutdown,
       logger: composicion.logger,
       timeoutMs: entorno.SHUTDOWN_TIMEOUT_MS,

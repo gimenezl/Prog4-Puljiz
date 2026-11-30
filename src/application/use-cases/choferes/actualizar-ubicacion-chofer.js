@@ -18,17 +18,24 @@ export function crearActualizarUbicacionChofer({
   repositorioViajes = null,
   repositorioRecorridos = null,
   distanciaMinimaM = 20,
+  publicadorDeEventos = null,
 }) {
   /**
-   * RF-20: con un viaje activo, la ubicación también se agrega al recorrido,
-   * salvo que esté a menos de `distanciaMinimaM` del punto anterior.
+   * Con un viaje en seguimiento (asignado, en camino o en curso):
+   * - RF-11: los participantes reciben la posición en tiempo real, siempre;
+   * - RF-20: se agrega al recorrido, salvo que esté a menos de
+   *   `distanciaMinimaM` del punto anterior.
    */
-  async function registrarEnRecorrido(chofer, ubicacion) {
-    if (!repositorioRecorridos || !chofer.viajeActivoId) return;
+  async function registrarEnViajeActivo(chofer, ubicacion) {
+    if (!repositorioViajes || !chofer.viajeActivoId) return;
 
     const viaje = await repositorioViajes.buscarPorId(chofer.viajeActivoId);
     const fase = viaje ? faseDelRecorrido(viaje.estado) : null;
     if (!fase) return;
+
+    publicadorDeEventos?.ubicacionDelChofer(viaje, ubicacion);
+
+    if (!repositorioRecorridos) return;
 
     const anterior = await repositorioRecorridos.ultimoPunto(viaje.id);
     if (!debeRegistrarPunto({ anterior, fase, punto: ubicacion.punto, distanciaMinimaM })) return;
@@ -69,7 +76,7 @@ export function crearActualizarUbicacionChofer({
     }
 
     await repositorioUbicaciones.guardar(ubicacion);
-    await registrarEnRecorrido(chofer, ubicacion);
+    await registrarEnViajeActivo(chofer, ubicacion);
 
     return ubicacion;
   };

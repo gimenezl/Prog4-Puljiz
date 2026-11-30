@@ -65,6 +65,10 @@ const esquemaEntorno = z
     RECORRIDO_DISTANCIA_MINIMA_M: z.coerce.number().int().min(0).max(1000).default(20),
     RECORRIDO_RETENCION_DIAS: z.coerce.number().int().min(1).max(3650).default(90),
     RECORRIDO_BARRIDO_MS: z.coerce.number().int().min(1000).default(3_600_000),
+    // Canal de tiempo real (RF-11, ADR-0009): eventos que se guardan por
+    // usuario para reenviar al reconectar, y cada cuánto se manda un latido.
+    EVENTOS_HISTORIAL: z.coerce.number().int().min(0).max(1000).default(50),
+    EVENTOS_LATIDO_MS: z.coerce.number().int().min(1000).default(15_000),
     // Integración con el servicio de reportes Python (ADR-0007). Sin
     // credencial, el endpoint de integración rechaza todas las llamadas.
     REPORTES_SERVICE_TOKEN: z

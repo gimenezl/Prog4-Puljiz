@@ -8,6 +8,8 @@ import pino from 'pino';
 import { createHttpApp } from '../../src/infrastructure/adapters/in/http/app.js';
 import { startHttpServer } from '../../src/infrastructure/lifecycle/http-server.js';
 import { createShutdownHandler } from '../../src/infrastructure/lifecycle/shutdown.js';
+import { FixedClock } from '../../src/infrastructure/adapters/out/clock/fixed-clock.js';
+import { CanalSse } from '../../src/infrastructure/realtime/canal-sse.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -87,6 +89,34 @@ test('el apagado espera a que termine un pedido lento en curso', async () => {
 
   await apagado;
   assert.equal(recursosCerrados, 1);
+  assert.equal(servidor.listening, false);
+});
+
+test('el apagado corta los streams SSE primero y no espera al tiempo límite', async () => {
+  const canal = new CanalSse({ reloj: new FixedClock(new Date()) });
+  const app = express();
+  app.get('/eventos', (_req, res) =>
+    canal.conectar({ usuarioId: 'u', res, marca: 0, snapshot: {} }),
+  );
+
+  const servidor = await startHttpServer({ app, host: '127.0.0.1', port: 0, logger });
+  const shutdown = createShutdownHandler({
+    servidor,
+    cerrarConexionesEnVivo: () => canal.cerrarTodas(),
+    logger,
+    timeoutMs: 5000,
+  });
+
+  const respuesta = await fetch(`http://127.0.0.1:${servidor.address().port}/eventos`);
+  assert.equal(respuesta.status, 200);
+  const cuerpo = respuesta.text();
+
+  const inicio = performance.now();
+  await shutdown('SIGTERM');
+
+  // Sin cerrar el stream, server.close esperaría los 5 s del tiempo límite.
+  assert.ok(performance.now() - inicio < 1000);
+  assert.match(await cuerpo, /event: cierre/);
   assert.equal(servidor.listening, false);
 });
 
