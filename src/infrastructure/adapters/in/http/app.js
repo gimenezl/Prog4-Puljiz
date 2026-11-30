@@ -16,6 +16,7 @@ import { createConfiguracionRouter } from './routes/configuracion.routes.js';
 import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createOfertasRouter } from './routes/ofertas.routes.js';
+import { createSimulacionesRouter } from './routes/simulaciones.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
 
@@ -32,6 +33,7 @@ export function createHttpApp({
   choferes,
   cotizaciones,
   configuracion,
+  simulaciones,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -150,6 +152,17 @@ export function createHttpApp({
         '/admin/configuracion',
         createConfiguracionRouter({
           ...configuracion,
+          autenticacionRequerida,
+          limitadorViajes,
+        }),
+      );
+    }
+
+    if (simulaciones) {
+      app.use(
+        '/admin/simulaciones',
+        createSimulacionesRouter({
+          ...simulaciones,
           autenticacionRequerida,
           limitadorViajes,
         }),

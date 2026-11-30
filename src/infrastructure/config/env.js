@@ -56,6 +56,12 @@ const esquemaEntorno = z
     OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
     OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
     OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
+    // Simulación de reglas de multiplicador (tarea pesada, ADR-0008).
+    SIMULACION_MAX_CONCURRENTES: z.coerce.number().int().min(1).max(16).default(2),
+    SIMULACION_TIMEOUT_MS: z.coerce.number().int().min(1000).default(30000),
+    SIMULACION_RANGO_MAX_DIAS: z.coerce.number().int().min(1).max(3660).default(366),
+    // Habilita la versión bloqueante solo para medir. Nunca en producción.
+    SIMULACION_PERMITIR_BLOQUEANTE: booleano,
     // Cotización por demanda (RF-16/RF-23): ventana de conteo, vigencia de la
     // cotización y velocidad media para estimar el tiempo de recorrido.
     DEMANDA_VENTANA_MS: z.coerce.number().int().min(1000).default(300000),

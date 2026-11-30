@@ -37,6 +37,11 @@ import { PostgresVehiculoRepository } from './infrastructure/adapters/out/persis
 import { PostgresViajeRepository } from './infrastructure/adapters/out/persistence/postgres-viaje-repository.js';
 import { SimuladorDeCobroDeterminista } from './infrastructure/adapters/out/payments/simulador-de-cobro-determinista.js';
 import { SimuladorDeCobroEnMemoria } from './infrastructure/adapters/out/payments/simulador-de-cobro-en-memoria.js';
+import { EjecutorEnHiloPrincipal } from './infrastructure/adapters/out/simulacion/ejecutor-en-hilo-principal.js';
+import { EjecutorEnWorker } from './infrastructure/adapters/out/simulacion/ejecutor-en-worker.js';
+import { InMemoryFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/in-memory-fuente-de-simulacion.js';
+import { PostgresFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/postgres-fuente-de-simulacion.js';
+import { crearSimularReglaMultiplicador } from './application/use-cases/simulaciones/simular-regla-multiplicador.js';
 import { BcryptPasswordHasher } from './infrastructure/adapters/out/security/bcrypt-password-hasher.js';
 import { InMemoryPasswordHasher } from './infrastructure/adapters/out/security/in-memory-password-hasher.js';
 import { InMemoryTokenService } from './infrastructure/adapters/out/security/in-memory-token-service.js';
@@ -319,6 +324,25 @@ export function composeApplication(entorno) {
   const obtenerCobro = crearObtenerCobro({ repositorioViajes, repositorioCobros });
   const listarHistorial = crearListarHistorial({ repositorioViajes });
   const listarViajesActivos = crearListarViajesActivos({ repositorioViajes });
+
+  // Tarea pesada (ADR-0008). Los dos ejecutores existen siempre: el
+  // bloqueante solo se usa si SIMULACION_PERMITIR_BLOQUEANTE=true, para medir.
+  const simularReglaMultiplicador = crearSimularReglaMultiplicador({
+    fuenteDeSimulacion: usaAdaptadoresFalsos
+      ? new InMemoryFuenteDeSimulacion({
+          repositorioViajes,
+          repositorioCotizaciones,
+          repositorioTarifas,
+        })
+      : new PostgresFuenteDeSimulacion({ baseDeDatos }),
+    ejecutorFinal: new EjecutorEnWorker({
+      maxConcurrentes: entorno.SIMULACION_MAX_CONCURRENTES,
+      timeoutMs: entorno.SIMULACION_TIMEOUT_MS,
+    }),
+    ejecutorBloqueante: new EjecutorEnHiloPrincipal(),
+    permitirBloqueante: entorno.SIMULACION_PERMITIR_BLOQUEANTE,
+    rangoMaximoMs: entorno.SIMULACION_RANGO_MAX_DIAS * 86_400_000,
+  });
   const listarViajesDisponibles = crearListarViajesDisponibles({
     repositorioViajes,
     repositorioChoferes,
@@ -522,6 +546,7 @@ export function composeApplication(entorno) {
       obtenerCotizacion,
       listarCotizaciones,
     },
+    simulaciones: { simularReglaMultiplicador },
     configuracion: {
       crearZona,
       actualizarZona,

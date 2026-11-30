@@ -54,8 +54,10 @@ export function empaquetarViajes(registros) {
     columnas.distanciaM[i] = registro.distanciaM;
     columnas.tiempoS[i] = registro.tiempoS;
     columnas.precioActual[i] = registro.precioActualCentavos;
-    columnas.conMultiplicador[i] =
-      aEnteroEscalado(registro.multiplicadorActual) > UNO_ESCALADO ? 1 : 0;
+    // Solo importa si es mayor que 1: con 4 decimales como máximo, un Number
+    // compara sin error y evita el BigInt (el empaquetado corre en el hilo
+    // principal incluso con la estrategia worker).
+    columnas.conMultiplicador[i] = Number(registro.multiplicadorActual) > 1 ? 1 : 0;
     columnas.tarifa[i] = indiceTarifa.get(registro.tarifa.id);
     columnas.zona[i] = indiceZona.get(registro.zonaId);
   });
