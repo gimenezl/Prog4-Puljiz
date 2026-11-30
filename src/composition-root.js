@@ -548,6 +548,10 @@ export function composeApplication(entorno) {
         windowMs: entorno.VIAJES_RATE_LIMIT_WINDOW_MS,
         limit: entorno.VIAJES_RATE_LIMIT_MAX,
       },
+      ubicacion: {
+        windowMs: entorno.UBICACION_RATE_LIMIT_WINDOW_MS,
+        limit: entorno.UBICACION_RATE_LIMIT_MAX,
+      },
     },
   });
 
