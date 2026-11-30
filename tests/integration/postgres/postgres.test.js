@@ -6,6 +6,7 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { aplicarMigraciones } from '../../../scripts/migrate.js';
 import { composeApplication } from '../../../src/composition-root.js';
 import { ErrorDeDominio } from '../../../src/domain/errors/error-de-dominio.js';
+import { ESTADOS_OFERTA } from '../../../src/domain/entities/oferta.js';
 import { UbicacionChofer } from '../../../src/domain/entities/ubicacion-chofer.js';
 import { ROLES, Usuario } from '../../../src/domain/entities/usuario.js';
 import { Vehiculo } from '../../../src/domain/entities/vehiculo.js';
@@ -24,6 +25,33 @@ function diferido() {
   });
 
   return { promesa, resolver };
+}
+
+/**
+ * Pausa la primera adquisición del bloqueo de la fila del viaje. Permite forzar
+ * qué operación gana la carrera sin agregar hooks al código de producción: la
+ * operación iniciada primero toma el FOR UPDATE y queda esperando `liberarBloqueo`
+ * mientras la otra se queda bloqueada en la base.
+ */
+function pausarPrimerBloqueoDeViaje(kit, { bloqueoTomado, liberarBloqueo }) {
+  const original = kit.repositorioViajes.buscarPorIdParaActualizar;
+  let pausado = false;
+
+  kit.repositorioViajes.buscarPorIdParaActualizar = async function (...args) {
+    const viaje = await original.apply(this, args);
+
+    if (!pausado) {
+      pausado = true;
+      bloqueoTomado.resolver();
+      await liberarBloqueo.promesa;
+    }
+
+    return viaje;
+  };
+
+  return () => {
+    kit.repositorioViajes.buscarPorIdParaActualizar = original;
+  };
 }
 
 async function insertarViajeCrudo(
@@ -979,24 +1007,50 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
     assert.equal(perfil.viajeActivoId, null);
   });
 
-  test('aceptación y cancelación simultáneas dejan el viaje cancelado y al chofer libre', async () => {
-    const { viaje, pasajero } = await kit.crearViajeDePrueba();
-    const { usuario: chofer } = await kit.crearChofer();
+  test('RF-10 resultado 1: gana la cancelación y la aceptación recibe VIAJE_NO_DISPONIBLE', async () => {
+    const { viaje, oferta, pasajero } = await kit.crearViajeConOferta();
+    const bloqueoTomado = diferido();
+    const liberarBloqueo = diferido();
+    const restaurar = pausarPrimerBloqueoDeViaje(kit, { bloqueoTomado, liberarBloqueo });
+    let aceptacionTermino = false;
 
-    const [aceptacion, cancelacion] = await Promise.allSettled([
-      kit.aceptarViaje({ viajeId: viaje.id, choferId: chofer.id }),
-      kit.cancelarViaje({
+    let cancelacion;
+    let aceptacion;
+
+    try {
+      cancelacion = kit.cancelarViaje({
         viajeId: viaje.id,
         actor: { usuarioId: pasajero.id, rol: ROLES.PASAJERO },
-        motivo: 'Cambio de planes',
-      }),
+        motivo: 'Gana la cancelación',
+      });
+      await bloqueoTomado.promesa;
+
+      aceptacion = kit.aceptarViaje({ viajeId: viaje.id, choferId: oferta.choferId }).then(
+        (valor) => {
+          aceptacionTermino = true;
+          return valor;
+        },
+        (error) => {
+          aceptacionTermino = true;
+          throw error;
+        },
+      );
+
+      await esperar(200);
+      assert.equal(aceptacionTermino, false);
+    } finally {
+      liberarBloqueo.resolver();
+      restaurar();
+    }
+
+    const [resultadoCancelacion, resultadoAceptacion] = await Promise.allSettled([
+      cancelacion,
+      aceptacion,
     ]);
 
-    assert.equal(cancelacion.status, 'fulfilled');
-
-    if (aceptacion.status === 'rejected') {
-      assert.equal(aceptacion.reason.codigo, 'VIAJE_NO_DISPONIBLE');
-    }
+    assert.equal(resultadoCancelacion.status, 'fulfilled');
+    assert.equal(resultadoAceptacion.status, 'rejected');
+    assert.equal(resultadoAceptacion.reason.codigo, 'VIAJE_NO_DISPONIBLE');
 
     const fila = await kit.baseDeDatos.query(
       `SELECT estado, chofer_id, motivo_cancelacion
@@ -1005,15 +1059,122 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
       [viaje.id],
     );
     assert.equal(fila.rows[0].estado, 'CANCELADO_POR_PASAJERO');
-    assert.equal(fila.rows[0].motivo_cancelacion, 'Cambio de planes');
+    assert.equal(fila.rows[0].motivo_cancelacion, 'Gana la cancelación');
 
-    const perfil = await kit.repositorioChoferes.buscarPorUsuarioId(chofer.id);
+    const perfil = await kit.repositorioChoferes.buscarPorUsuarioId(oferta.choferId);
     assert.equal(perfil.viajeActivoId, null);
 
     const activos = await kit.baseDeDatos.query(
       'SELECT COUNT(*)::int AS total FROM choferes WHERE viaje_activo_id IS NOT NULL',
     );
     assert.equal(activos.rows[0].total, 0);
+
+    const ofertaGuardada = await kit.repositorioOfertas.buscarPorId(oferta.id);
+    assert.equal(ofertaGuardada.estado, ESTADOS_OFERTA.ANULADA);
+  });
+
+  test('RF-10 resultado 2: gana la aceptación y la cancelación libera al chofer', async () => {
+    const { viaje, oferta, pasajero } = await kit.crearViajeConOferta();
+    const bloqueoTomado = diferido();
+    const liberarBloqueo = diferido();
+    const restaurar = pausarPrimerBloqueoDeViaje(kit, { bloqueoTomado, liberarBloqueo });
+    let cancelacionTermino = false;
+
+    let aceptacion;
+    let cancelacion;
+
+    try {
+      aceptacion = kit.aceptarViaje({ viajeId: viaje.id, choferId: oferta.choferId });
+      await bloqueoTomado.promesa;
+
+      cancelacion = kit
+        .cancelarViaje({
+          viajeId: viaje.id,
+          actor: { usuarioId: pasajero.id, rol: ROLES.PASAJERO },
+          motivo: 'Gana la aceptación',
+        })
+        .then(
+          (valor) => {
+            cancelacionTermino = true;
+            return valor;
+          },
+          (error) => {
+            cancelacionTermino = true;
+            throw error;
+          },
+        );
+
+      await esperar(200);
+      assert.equal(cancelacionTermino, false);
+    } finally {
+      liberarBloqueo.resolver();
+      restaurar();
+    }
+
+    const [resultadoAceptacion, resultadoCancelacion] = await Promise.allSettled([
+      aceptacion,
+      cancelacion,
+    ]);
+
+    assert.equal(resultadoAceptacion.status, 'fulfilled');
+    assert.equal(resultadoAceptacion.value.choferId, oferta.choferId);
+    assert.equal(resultadoCancelacion.status, 'fulfilled');
+
+    const fila = await kit.baseDeDatos.query(
+      `SELECT estado, chofer_id, motivo_cancelacion
+         FROM viajes
+        WHERE id = $1`,
+      [viaje.id],
+    );
+    assert.equal(fila.rows[0].estado, 'CANCELADO_POR_PASAJERO');
+    assert.equal(fila.rows[0].chofer_id, oferta.choferId);
+    assert.equal(fila.rows[0].motivo_cancelacion, 'Gana la aceptación');
+
+    const perfil = await kit.repositorioChoferes.buscarPorUsuarioId(oferta.choferId);
+    assert.equal(perfil.viajeActivoId, null);
+
+    const activos = await kit.baseDeDatos.query(
+      'SELECT COUNT(*)::int AS total FROM choferes WHERE viaje_activo_id IS NOT NULL',
+    );
+    assert.equal(activos.rows[0].total, 0);
+
+    const ofertaGuardada = await kit.repositorioOfertas.buscarPorId(oferta.id);
+    assert.equal(ofertaGuardada.estado, ESTADOS_OFERTA.ACEPTADA);
+  });
+
+  test('RF-10 sin forzar el orden: cualquiera de los dos resultados es válido', async () => {
+    for (let intento = 0; intento < 10; intento += 1) {
+      const { viaje, oferta, pasajero } = await kit.crearViajeConOferta();
+
+      const [aceptacion, cancelacion] = await Promise.allSettled([
+        kit.aceptarViaje({ viajeId: viaje.id, choferId: oferta.choferId }),
+        kit.cancelarViaje({
+          viajeId: viaje.id,
+          actor: { usuarioId: pasajero.id, rol: ROLES.PASAJERO },
+          motivo: `Intento ${intento}`,
+        }),
+      ]);
+
+      assert.equal(cancelacion.status, 'fulfilled');
+
+      if (aceptacion.status === 'rejected') {
+        assert.equal(aceptacion.reason.codigo, 'VIAJE_NO_DISPONIBLE');
+      }
+
+      const fila = await kit.baseDeDatos.query('SELECT estado FROM viajes WHERE id = $1', [
+        viaje.id,
+      ]);
+      assert.equal(fila.rows[0].estado, 'CANCELADO_POR_PASAJERO');
+
+      const perfil = await kit.repositorioChoferes.buscarPorUsuarioId(oferta.choferId);
+      assert.equal(perfil.viajeActivoId, null);
+
+      const ofertaGuardada = await kit.repositorioOfertas.buscarPorId(oferta.id);
+      assert.ok(
+        [ESTADOS_OFERTA.ANULADA, ESTADOS_OFERTA.ACEPTADA].includes(ofertaGuardada.estado),
+        `Estado de oferta inesperado en el intento ${intento}: ${ofertaGuardada.estado}`,
+      );
+    }
   });
 
   test('cancelación por un chofer no asignado compite con una aceptación y falla NO_AUTORIZADO', async () => {
