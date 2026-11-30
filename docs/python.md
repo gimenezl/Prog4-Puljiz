@@ -62,7 +62,9 @@ sequenceDiagram
 ## 3. Contrato entre las dos API (propuesta)
 
 HTTP con JSON. Los nombres definitivos se acuerdan en `docs/api.md` antes de
-programar. Ninguno de estos endpoints existe todavía.
+programar. **El lado Node ya está implementado** (§3.1 y §3.3, detalle en
+`docs/api.md` §5.10); los endpoints de Python de §3.2 siguen pendientes, salvo
+`/health`.
 
 ### 3.1 Node.js → expone para Python
 

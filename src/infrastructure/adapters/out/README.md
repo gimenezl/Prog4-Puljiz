@@ -18,6 +18,7 @@ para los tests. El composition root elige uno u otro con `ADAPTERS_MODE`.
 | Mapas / recorrido | `EstimadorDeRecorrido` | pendiente | pendiente |
 | Búsqueda geográfica | `Zonas` y `BuscadorDeChoferesCercanos` | pendiente | pendiente |
 | Cobro simulado | `SimuladorDeCobro` | pendiente | pendiente |
+| Reportes por zona (Python) | `ServicioDeReportes` | `reportes/http-servicio-de-reportes.js` | `reportes/in-memory-servicio-de-reportes.js` |
 | Tiempo real | `Notificador` | pendiente | pendiente |
 | Almacenamiento | `AlmacenamientoDeArchivos` | pendiente | pendiente |
 

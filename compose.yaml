@@ -39,6 +39,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-proy_db}
       DATABASE_SSL: 'false'
       JWT_SECRET: ${JWT_SECRET:-cambiar-este-secreto-de-desarrollo-de-al-menos-32-caracteres}
+      # Servicio de reportes Python (ADR-0007). Si no responde, solo falla
+      # GET /reportes/zonas/{id} con 503; el resto de la API sigue andando.
+      REPORTES_URL: ${REPORTES_URL:-http://reportes:8000}
+      REPORTES_SERVICE_TOKEN: ${REPORTES_SERVICE_TOKEN:-credencial-de-servicio-de-desarrollo-de-32-caracteres}
     ports:
       - '${APP_PORT:-3000}:3000'
     healthcheck:
