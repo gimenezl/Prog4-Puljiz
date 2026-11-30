@@ -40,6 +40,12 @@ import { SimuladorDeCobroEnMemoria } from './infrastructure/adapters/out/payment
 import { HttpServicioDeReportes } from './infrastructure/adapters/out/reportes/http-servicio-de-reportes.js';
 import { InMemoryServicioDeReportes } from './infrastructure/adapters/out/reportes/in-memory-servicio-de-reportes.js';
 import { crearObtenerReporteDeZona } from './application/use-cases/reportes/obtener-reporte-de-zona.js';
+import { EjecutorEnHiloPrincipal } from './infrastructure/adapters/out/simulacion/ejecutor-en-hilo-principal.js';
+import { EjecutorEnWorker } from './infrastructure/adapters/out/simulacion/ejecutor-en-worker.js';
+import { InMemoryFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/in-memory-fuente-de-simulacion.js';
+import { PostgresFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/postgres-fuente-de-simulacion.js';
+import { crearSimularReglaMultiplicador } from './application/use-cases/simulaciones/simular-regla-multiplicador.js';
+import { MonitorDeProceso } from './infrastructure/observability/monitor-de-proceso.js';
 import { BcryptPasswordHasher } from './infrastructure/adapters/out/security/bcrypt-password-hasher.js';
 import { InMemoryPasswordHasher } from './infrastructure/adapters/out/security/in-memory-password-hasher.js';
 import { InMemoryTokenService } from './infrastructure/adapters/out/security/in-memory-token-service.js';
@@ -342,6 +348,25 @@ export function composeApplication(entorno) {
     repositorioZonas,
     servicioDeReportes,
   });
+
+  // Tarea pesada (ADR-0008). Los dos ejecutores existen siempre: el
+  // bloqueante solo se usa si SIMULACION_PERMITIR_BLOQUEANTE=true, para medir.
+  const simularReglaMultiplicador = crearSimularReglaMultiplicador({
+    fuenteDeSimulacion: usaAdaptadoresFalsos
+      ? new InMemoryFuenteDeSimulacion({
+          repositorioViajes,
+          repositorioCotizaciones,
+          repositorioTarifas,
+        })
+      : new PostgresFuenteDeSimulacion({ baseDeDatos }),
+    ejecutorFinal: new EjecutorEnWorker({
+      maxConcurrentes: entorno.SIMULACION_MAX_CONCURRENTES,
+      timeoutMs: entorno.SIMULACION_TIMEOUT_MS,
+    }),
+    ejecutorBloqueante: new EjecutorEnHiloPrincipal(),
+    permitirBloqueante: entorno.SIMULACION_PERMITIR_BLOQUEANTE,
+    rangoMaximoMs: entorno.SIMULACION_RANGO_MAX_DIAS * 86_400_000,
+  });
   const listarViajesDisponibles = crearListarViajesDisponibles({
     repositorioViajes,
     repositorioChoferes,
@@ -479,6 +504,8 @@ export function composeApplication(entorno) {
     generadorIds,
   });
 
+  const monitorDeProceso = new MonitorDeProceso();
+
   const readinessCheck = createReadinessCheck({
     checks: {
       baseDeDatos: () => baseDeDatos.verificarConexion(),
@@ -545,6 +572,8 @@ export function composeApplication(entorno) {
       obtenerCotizacion,
       listarCotizaciones,
     },
+    simulaciones: { simularReglaMultiplicador },
+    monitorDeProceso,
     configuracion: {
       crearZona,
       actualizarZona,
@@ -576,6 +605,10 @@ export function composeApplication(entorno) {
         windowMs: entorno.VIAJES_RATE_LIMIT_WINDOW_MS,
         limit: entorno.VIAJES_RATE_LIMIT_MAX,
       },
+      ubicacion: {
+        windowMs: entorno.UBICACION_RATE_LIMIT_WINDOW_MS,
+        limit: entorno.UBICACION_RATE_LIMIT_MAX,
+      },
     },
   });
 
@@ -603,6 +636,7 @@ export function composeApplication(entorno) {
 
   async function shutdown() {
     detenerBarridoOfertas();
+    monitorDeProceso.detener();
     await baseDeDatos.cerrar();
   }
 

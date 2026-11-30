@@ -21,6 +21,7 @@ export function createChoferesRouter({
   guardarVehiculo,
   actualizarUbicacionChofer,
   autenticacionRequerida,
+  limitadorUbicacion = (_req, _res, next) => next(),
 }) {
   const router = Router();
   const soloChofer = crearAutorizacionPorRol(ROLES.CHOFER);
@@ -59,6 +60,7 @@ export function createChoferesRouter({
   router.put(
     '/yo/ubicacion',
     soloChofer,
+    limitadorUbicacion,
     asyncHandler(async (req, res) => {
       const punto = validarCuerpo(esquemaUbicacion, req.body);
       const ubicacion = await actualizarUbicacionChofer({

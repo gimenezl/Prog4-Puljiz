@@ -99,6 +99,8 @@ Esta tabla coincide exactamente con `ESTADOS_HTTP_POR_CODIGO` en `src/infrastruc
 | `ZONAS_SUPERPUESTAS` | 409 | Una zona activa nueva o modificada se solapa con otra (I16). |
 | `NOMBRE_YA_REGISTRADO` | 409 | Ya existe una zona con el mismo nombre, sin distinguir mayúsculas. |
 | `CONFIGURACION_INCOMPLETA` | 503 | Falta una tarifa o una regla publicada y vigente para cotizar. |
+| `SIMULACION_OCUPADA` | 503 | Ya hay demasiadas simulaciones de reglas en curso (ADR-0008). |
+| `SIMULACION_TIEMPO_AGOTADO` | 503 | La simulación superó el tiempo máximo y se cortó (ADR-0008). |
 | `FUERA_DE_COBERTURA` | 422 | El origen de la cotización no pertenece a ninguna zona activa. |
 
 Un `ErrorDeDominio` con un código que **no** está en esta tabla se responde como `500 ERROR_INTERNO`. Por eso cada código nuevo de las próximas tarjetas se registra primero en `error-mapping.js`.
@@ -1104,6 +1106,68 @@ es siempre `LINEAL_POR_TRAMOS` y no se envía en el cuerpo.
 - **Éxito:** `201 Created` (borrador) o `200 OK` con `{ "regla": { … } }`.
 - **Errores:** los mismos que las tarifas.
 
+#### `POST /admin/simulaciones/regla-multiplicador`
+
+**Implementado** (tarjeta E4 · Simulador, carga y mediciones; ADR-0008).
+
+- **Roles:** `ADMINISTRADOR`.
+- **Descripción:** «¿Cuánto se hubiera cobrado con esta regla?». Recalcula cada viaje `FINALIZADO` con cotización cuyo `cerradoEn` cae en `[desde, hasta)`, con la regla propuesta y las entradas guardadas en su cotización (solicitudes, choferes disponibles, distancia, tiempo y tarifa usada). Usa las mismas funciones que la cotización: con la regla vigente, `diferenciaCentavos` da `0`. **No publica ni guarda nada.** Corre en un worker thread para no bloquear el event loop.
+- **Cuerpo:**
+
+```json
+{
+  "regla": {
+    "umbralInferior": "0.5",
+    "umbralSuperior": "3",
+    "multiplicadorMinimo": "1.5",
+    "multiplicadorMaximo": "3",
+    "escalaMultiplicador": 2
+  },
+  "desde": "2026-11-29T17:43:32.028Z",
+  "hasta": "2026-12-01T17:43:32.028Z"
+}
+```
+
+`regla` usa el mismo esquema que el borrador de §5.2. `desde` y `hasta` son ISO-8601 con zona horaria; el rango máximo es `SIMULACION_RANGO_MAX_DIAS` (366). `estrategia` es opcional: `WORKER` (por defecto) o `BLOQUEANTE`, que corre en el hilo principal y solo se acepta con `SIMULACION_PERMITIR_BLOQUEANTE=true`, para medir.
+
+- **Éxito:** `200 OK` (respuesta real de la app en memoria con tres viajes):
+
+```json
+{
+  "simulacion": {
+    "desde": "2026-11-29T17:43:32.028Z",
+    "hasta": "2026-12-01T17:43:32.028Z",
+    "estrategia": "WORKER",
+    "regla": {
+      "umbralInferior": "0.5",
+      "umbralSuperior": "3",
+      "multiplicadorMinimo": "1.5",
+      "multiplicadorMaximo": "3",
+      "escalaMultiplicador": 2
+    },
+    "viajes": 3,
+    "recaudacionActualCentavos": 527151,
+    "recaudacionSimuladaCentavos": 790725,
+    "diferenciaCentavos": 263574,
+    "viajesConMultiplicadorActual": 0,
+    "viajesConMultiplicadorSimulado": 3,
+    "porZona": [
+      {
+        "zonaId": "00000000-0000-4000-8000-000000000001",
+        "viajes": 3,
+        "recaudacionActualCentavos": 527151,
+        "recaudacionSimuladaCentavos": 790725
+      }
+    ],
+    "duracionMs": 30
+  }
+}
+```
+
+`duracionMs` es el tiempo del cálculo (sin la lectura de la base); sirve para las mediciones.
+
+- **Errores:** `400 DATOS_INVALIDOS` (regla inválida, rango inválido, estrategia `BLOQUEANTE` deshabilitada o campos de más), `401 NO_AUTENTICADO`, `403 NO_AUTORIZADO`, `429 DEMASIADAS_SOLICITUDES` (comparte el contador «de viajes», §7.1), `503 SIMULACION_OCUPADA` (ya hay `SIMULACION_MAX_CONCURRENTES` en curso) y `503 SIMULACION_TIEMPO_AGOTADO` (superó `SIMULACION_TIMEOUT_MS`).
+
 ### 5.3 Cotización y confirmación
 
 **Implementado — tarjeta E2 · RF-04 + RF-17 + RF-05 + RF-18 + RF-19.**
@@ -1469,7 +1533,7 @@ Configuración (`src/infrastructure/config/env.js`):
 
 - **Roles:** `ADMINISTRADOR`.
 - **Descripción:** Node primero verifica que la zona exista (un id inexistente no llega a Python). Después reenvía la consulta al `GET /reportes/zonas/{zonaId}` de Python con la credencial de servicio y `REPORTES_TIMEOUT_MS` de tiempo máximo, y devuelve el último reporte guardado. La respuesta de Python se valida con un esquema: si no respeta el contrato, se trata como servicio no disponible. Python no vuelve a llamar a Node en esta consulta.
-- **Límite:** 10 consultas por minuto, porque cada una llama a otro servicio.
+- **Límite:** 10 consultas por minuto por administrador (§7.1), porque cada una llama a otro servicio.
 - **Éxito:** `200 OK`
 
 ```json
@@ -1521,6 +1585,7 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | `GET`, `POST /admin/configuracion/zonas` y `PATCH /admin/configuracion/zonas/{id}` | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `GET`, `POST /admin/configuracion/tarifas`, `PATCH /…/{id}` y `POST /…/{id}/publicar` | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `GET`, `POST /admin/configuracion/reglas`, `PATCH /…/{id}` y `POST /…/{id}/publicar` | ✗ | ✗ | ✗ | ✓ | ✗ |
+| `POST /admin/simulaciones/regla-multiplicador` | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `POST /cotizaciones`, `GET /cotizaciones` | ✓ | ✗ | ✗ | ✗ | ✗ |
 | `GET /cotizaciones/{id}` | propio | ✗ | ✓ | ✓ | ✗ |
 | `POST /cotizaciones/{id}/confirmar` | propio | ✗ | ✗ | ✗ | ✗ |
@@ -1562,25 +1627,27 @@ Hoy los casos de uso buscan el recurso **antes** de verificar el permiso: un ide
 
 | Límite | Alcance | Valor por defecto | Configuración | Respuesta al superarlo |
 |---|---|---|---|---|
-| **Global** | Todas las rutas, incluidas `/health` y `/ready`, por IP. | 300 solicitudes por minuto. | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de solicitudes. Intente más tarde."`). |
+| **Global** | Todas las rutas salvo `PUT /choferes/yo/ubicacion`, incluidas `/health` y `/ready`, por IP. | 300 solicitudes por minuto. | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de solicitudes. Intente más tarde."`). |
 | **Login** | `POST /auth/login`, por IP. Solo cuentan los intentos **fallidos** (respuesta 4xx o 5xx). | 5 fallos cada 15 minutos. | `LOGIN_RATE_LIMIT_MAX`, `LOGIN_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Demasiados intentos de inicio de sesión. Intentá más tarde."`). |
 | **Registro** | `POST /auth/registro`, por IP. | 10 solicitudes por minuto. | `REGISTRO_RATE_LIMIT_MAX`, `REGISTRO_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de registros. Intente más tarde."`). |
 | **Viajes** | `POST /viajes`, `/aceptar`, `/en-camino`, `/iniciar`, `/finalizar`, `/cancelar`, `POST /cotizaciones`, `POST /cotizaciones/{id}/confirmar` y las escrituras de `/admin/configuracion`, por IP, con un contador **compartido** entre todas esas rutas. | 30 solicitudes por minuto. | `VIAJES_RATE_LIMIT_MAX`, `VIAJES_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de operaciones sobre viajes. Intente más tarde."`). |
+| **Ubicación** | `PUT /choferes/yo/ubicacion`, **por chofer** (clave `usuarioId` del token, no la IP). Corre después de la autenticación. | 10 envíos cada 10 segundos (el cliente envía cada 2 s; el resto es margen para reintentos). | `UBICACION_RATE_LIMIT_MAX`, `UBICACION_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de envíos de ubicación. Intente más tarde."`). |
+| **Reportes** | `GET /reportes/zonas/{zonaId}`, **por administrador** (clave `usuarioId`). Se suma al global. | 10 consultas por minuto. | — | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de consultas de reportes. Intente más tarde."`). |
 
 - Todos devuelven las cabeceras `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` y `RateLimit-Policy` (borrador 6 del IETF), por ejemplo `RateLimit-Limit: 30`, `RateLimit-Remaining: 29`, `RateLimit-Reset: 60`, `RateLimit-Policy: 30;w=60`, y `Retry-After` en el 429. En las rutas con un límite propio, las cabeceras muestran ese límite y no el global.
 - Los límites de registro y de viajes se suman al global: una solicitud cuenta para los dos.
 - El contador del login es **por IP, no por email**: los fallos con distintos emails desde la misma IP se suman, y al superarlo también se rechaza un login correcto desde esa IP hasta que vence la ventana.
 - Los contadores viven **en memoria del proceso**: con varias instancias cada una cuenta por separado (ADR-0003).
 - `trust proxy` está en `1`: detrás de un proxy, la IP es la del primer salto de `X-Forwarded-For`.
-- `PUT /choferes/yo/ubicacion` no tiene un límite propio todavía: ver §7.2.
+- `PUT /choferes/yo/ubicacion` **no cuenta para el límite global**: muchos choferes detrás de una misma IP (una red móvil o el simulador de carga con 500 choferes cada 2 s, unos 15 000 envíos por minuto) se bloquearían entre sí. Lo cubre su límite por chofer. Un pedido sin token a esa ruta no consume ningún contador, pero se rechaza en la autenticación, que solo verifica una firma y no toca la base.
 - El contador «de viajes» cubre también cotizar, confirmar y las escrituras de configuración; el mensaje de error conserva el texto histórico («operaciones sobre viajes»).
 
 ### 7.2 Límites propuestos para endpoints costosos
 
 | Endpoint | Motivo | Propuesta | Tarjeta |
 |---|---|---|---|
-| `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. Hoy solo la cubre el límite global por IP (300 por minuto): 500 choferes simulados desde una sola máquina cada 2 segundos (unos 15 000 por minuto) quedarían bloqueados. | Límite por chofer (clave `usuarioId`), por ejemplo 1 por segundo, en lugar del global por IP. | E4 · simulador, carga y mediciones |
-| `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | **Implementado:** 10 por minuto, por ahora con la IP como clave (la fábrica `crearLimitador` todavía no acepta otra). Pasar a `usuarioId` queda pendiente. | E4 · parte Python |
+| `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. | **Implementado** (§7.1): límite por chofer, fuera del global por IP. | E4 · simulador, carga y mediciones |
+| `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | **Implementado** (§7.1): 10 por minuto por administrador (clave `usuarioId`). | E4 · parte Python |
 
 Los límites por usuario usan el `usuarioId` del token como clave, no la IP. Si se pasa a varias instancias, los contadores se mueven a un almacén compartido.
 

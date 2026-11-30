@@ -18,6 +18,11 @@ export function crearLimitador({
   limit = 300,
   mensaje = MENSAJE_POR_DEFECTO,
   skipSuccessfulRequests = false,
+  // Clave del contador. Por defecto, la IP. Los límites por usuario pasan una
+  // función que devuelve el `usuarioId` autenticado.
+  claveDe,
+  // Devuelve true para que el pedido no cuente en este limitador.
+  omitirSi,
 } = {}) {
   return rateLimit({
     windowMs,
@@ -25,6 +30,8 @@ export function crearLimitador({
     standardHeaders: 'draft-6',
     legacyHeaders: false,
     skipSuccessfulRequests,
+    ...(claveDe ? { keyGenerator: claveDe } : {}),
+    ...(omitirSi ? { skip: omitirSi } : {}),
     handler: (req, res) => {
       res.status(429).json({
         error: {
