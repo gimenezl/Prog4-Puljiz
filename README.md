@@ -217,6 +217,9 @@ Endpoints:
 | `GET` | `/reportes/zonas/:zonaId` | `ADMINISTRADOR`; último reporte del servicio Python, `503` si no responde |
 | `GET` | `/integracion/zonas/:zonaId/viajes-finalizados` | Solo el servicio Python, con `REPORTES_SERVICE_TOKEN` (`?desde`, `?hasta`) |
 | `POST` | `/admin/simulaciones/regla-multiplicador` | `ADMINISTRADOR`; cuánto se hubiera cobrado con una regla propuesta (worker thread, ADR-0008) |
+| `GET` | `/viajes/:id/ubicacion` | Pasajero y chofer del viaje, con el viaje activo (RF-21) |
+| `GET` | `/viajes/:id/recorrido` | Pasajero y chofer del viaje (RF-20) |
+| `GET` | `/eventos` | Cualquier usuario autenticado: canal SSE con sus eventos (RF-11, ADR-0009) |
 
 - Las contraseñas se almacenan con **bcrypt** (`PASSWORD_HASH_COST`, por defecto
   12). Nunca se guardan, devuelven ni registran en texto plano.

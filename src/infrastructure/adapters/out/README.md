@@ -21,7 +21,8 @@ para los tests. El composition root elige uno u otro con `ADAPTERS_MODE`.
 | Reportes por zona (Python) | `ServicioDeReportes` | `reportes/http-servicio-de-reportes.js` | `reportes/in-memory-servicio-de-reportes.js` |
 | Simulación de reglas: datos | `FuenteDeSimulacion` | `simulacion/postgres-fuente-de-simulacion.js` | `simulacion/in-memory-fuente-de-simulacion.js` |
 | Simulación de reglas: ejecución | `EjecutorDeSimulacion` | `simulacion/ejecutor-en-worker.js` (final) | `simulacion/ejecutor-en-hilo-principal.js` (ingenua, solo para medir) |
-| Tiempo real | `Notificador` | pendiente | pendiente |
+| Tiempo real | `Notificador` | `../../realtime/canal-sse.js` (el mismo en los dos modos: vive en memoria) | ídem |
+| Recorrido histórico | `RepositorioRecorridos` | `persistence/postgres-recorrido-repository.js` | `persistence/in-memory-recorrido-repository.js` |
 | Almacenamiento | `AlmacenamientoDeArchivos` | pendiente | pendiente |
 
 Los adaptadores de mapas, pagos y notificaciones se agregan cuando exista el

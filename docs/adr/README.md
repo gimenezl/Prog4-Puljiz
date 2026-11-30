@@ -16,6 +16,7 @@ y el anterior pasa a estado «Reemplazado por ADR-XXXX».
 | [0006](0006-postgis-para-busqueda-geografica.md)               | PostGIS con índice espacial para buscar choferes cercanos               | Aceptado  |
 | [0007](0007-servicio-python-integrado-por-http.md)             | Reportes en un servicio Python separado, integrado por HTTP             | Aceptado  |
 | [0008](0008-simulacion-de-reglas-en-worker-threads.md)         | La simulación de reglas de multiplicador corre en un worker thread      | Aceptado  |
+| [0009](0009-tiempo-real-con-sse-y-recorrido-filtrado.md)       | Tiempo real con SSE y recorrido filtrado con retención                  | Aceptado  |
 
 «Aceptado» significa que la decisión ya está en el código o el equipo la cerró.
 «Propuesto» significa que falta acordarla entre los tres o medirla; pasa a

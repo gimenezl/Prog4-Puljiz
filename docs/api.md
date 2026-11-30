@@ -1008,7 +1008,7 @@ Cualquier método o ruta no declarados responde:
 
 Los bloques §5.2 y §5.3 ya están **implementados** en la rama E2, §5.5 quedó
 **implementado** con RF-07/RF-22, §5.6 con RF-09/RF-10, §5.9 en E5 y el lado
-Node de §5.10 con la integración Python; el resto sigue
+Node de §5.10 con la integración Python, §5.7 con tiempo real y recorrido; el resto sigue
 propuesto (E4 y E5). Cada tarjeta puede ajustar nombres o campos, pero cualquier
 cambio se refleja aquí en el mismo PR. Valen las convenciones de §1: esquemas
 estrictos, sin importes del cliente, montos en centavos, multiplicador como
@@ -1307,9 +1307,9 @@ Ningún importe ni multiplicador lo envía el cliente.
 - **Descripción:** perfil operativo y vehículo de cualquier chofer. Los casos de uso `obtener-perfil-chofer.js` y `obtener-vehiculo.js` ya admiten al administrador y a soporte; falta la ruta.
 - **Éxito:** `200 OK` con `{ "chofer": { … }, "vehiculo": { … } | null }`.
 
-#### Recorrido histórico — Propuesto — tarjeta E4 · ubicación, tiempo real y recorrido
+#### Recorrido histórico — implementado (RF-20, ADR-0009)
 
-Cuando el chofer tenga un viaje activo, `PUT /choferes/yo/ubicacion` también agregará un punto histórico al recorrido (fase `ACERCAMIENTO` o `EN_CURSO`) en una tabla aparte, para no agrandar el índice de la ubicación vigente (RF-20).
+Con un viaje en seguimiento, `PUT /choferes/yo/ubicacion` también agrega un punto al recorrido (fase `ACERCAMIENTO` o `EN_CURSO`) en una tabla aparte, para no agrandar el índice de la ubicación vigente, y publica la posición por el canal de tiempo real. Detalle en §5.7.
 
 ### 5.5 Ofertas y asignación
 
@@ -1444,36 +1444,85 @@ terminado) en la misma transacción. Errores: `400 DATOS_INVALIDOS`,
 
 ### 5.7 Ubicación del viaje y tiempo real
 
-Todas: **Propuesto — tarjeta E4 · tiempo real**.
+**Implementado** (tarjeta E4 · RF-21 + RF-11 + RF-20; ADR-0009). Configuración en `env.js`:
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `RECORRIDO_DISTANCIA_MINIMA_M` | Distancia mínima al punto anterior para guardar uno nuevo en el recorrido. | `20` |
+| `RECORRIDO_RETENCION_DIAS` | Días que se conserva el recorrido de un viaje cerrado. | `90` |
+| `RECORRIDO_BARRIDO_MS` | Cada cuánto corre el barrido que borra los recorridos vencidos. | `3600000` (1 h) |
+| `EVENTOS_HISTORIAL` | Eventos que se guardan por usuario para reenviar al reconectar. | `50` |
+| `EVENTOS_LATIDO_MS` | Cada cuánto se manda un latido por cada stream. | `15000` |
 
 #### `GET /viajes/{id}/ubicacion`
 
 - **Roles:** solo **participantes**: `PASAJERO` dueño y `CHOFER` asignado, y solo mientras el viaje está activo (`ASIGNADO`, `CHOFER_EN_CAMINO` o `EN_CURSO`). Soporte y administrador se rechazan (RF-21, I10).
-- **Éxito:** `200 OK` con `{ "ubicacion": { "punto": { "lat", "lng" }, "actualizadaEn" } }`.
-- **Errores:** `403 NO_AUTORIZADO` (no participante o viaje no activo), `404 NO_ENCONTRADO`, `404 UBICACION_NO_DISPONIBLE` (propuesto).
+- **Éxito:** `200 OK`:
+
+```json
+{ "ubicacion": { "punto": { "lat": -34.6001, "lng": -58.3816 }, "actualizadaEn": "2026-11-30T18:40:14.000Z" } }
+```
+
+- **Errores:** `403 NO_AUTORIZADO` (no participante o viaje no activo), `404 NO_ENCONTRADO`, `404 UBICACION_NO_DISPONIBLE` (el chofer todavía no informó su ubicación).
 
 #### `GET /viajes/{id}/recorrido`
 
-- **Roles:** participantes (Q14 decide si se suma soporte o administrador).
-- **Éxito:** `200 OK` con `{ "puntos": [ { "secuencia", "punto", "registradaEn", "fase" } ] }`.
+- **Roles:** solo **participantes**, también después de terminado el viaje (hasta que la retención lo borra). Soporte y administrador se rechazan (Q14, resuelta con la propuesta del modelo).
+- **Descripción:** puntos del recorrido en orden. `PUT /choferes/yo/ubicacion` agrega un punto cuando el chofer tiene un viaje en seguimiento, si es el primero, si cambió la fase o si se alejó al menos `RECORRIDO_DISTANCIA_MINIMA_M` del anterior. Fases: `ACERCAMIENTO` (`ASIGNADO` y `CHOFER_EN_CAMINO`) y `EN_CURSO`.
+- **Éxito:** `200 OK`:
 
-#### Canal de tiempo real
+```json
+{
+  "puntos": [
+    { "secuencia": 1, "fase": "ACERCAMIENTO", "punto": { "lat": -34.6037, "lng": -58.3816 }, "registradaEn": "2026-11-30T18:40:12.000Z" },
+    { "secuencia": 2, "fase": "EN_CURSO", "punto": { "lat": -34.6001, "lng": -58.3816 }, "registradaEn": "2026-11-30T18:46:02.000Z" }
+  ]
+}
+```
 
-El transporte (WebSocket o SSE) lo decide el ADR de la tarjeta E4; aquí solo se fijan los **eventos**. Reglas comunes:
+- **Errores:** `403 NO_AUTORIZADO`, `404 NO_ENCONTRADO`.
 
-- Autenticación con el mismo JWT de usuario.
-- Cada evento solo llega a quien tiene permiso de leer el recurso por HTTP (mismas reglas por recurso de §6).
-- Los eventos se emiten **después** de confirmar la transacción, nunca con filas bloqueadas (ADR-0004).
+#### `GET /eventos` — canal de tiempo real (SSE)
+
+- **Roles:** cualquier usuario autenticado, con el mismo JWT (`Authorization: Bearer`). Sin token: `401 NO_AUTENTICADO`.
+- **Respuesta:** `200 OK` con `Content-Type: text/event-stream`. La conexión queda abierta.
+- **Al conectar** llega siempre `estado.actual`, sin `id`: `{ "viajes": [{ "viaje", "ubicacionChofer" }], "ofertas": [] }` con los viajes activos del usuario, la ubicación del chofer si la hay y, si es chofer, sus ofertas pendientes.
+- **Reconexión:** cada evento lleva `id`. El cliente lo manda en `Last-Event-ID` al reconectarse (el `EventSource` del navegador lo hace solo) y recibe, en este orden: los eventos que se perdió (si siguen en los últimos `EVENTOS_HISTORIAL`), `estado.actual` y los eventos posteriores. Un reinicio del servidor borra el historial, pero `estado.actual` igual deja al cliente al día.
+- **Latido:** un comentario `: latido` cada `EVENTOS_LATIDO_MS`. **Apagado:** antes de cerrar, el servidor manda `cierre` y corta el stream.
+- **Navegadores:** `EventSource` no permite mandar `Authorization`; se usa `fetch` con el stream de la respuesta (ADR-0009). El token nunca va en la URL.
+
+Reglas de los eventos:
+
+- Cada evento llega solo a quien puede leer el recurso por HTTP: los participantes del viaje (§6). Lo decide `application/services/eventos-de-viaje.js`.
+- Se publican **después** de confirmar la transacción, nunca con filas bloqueadas (ADR-0004).
 - Forma común: `{ "tipo", "ocurridoEn", "datos" }`.
 
-| Evento | Destinatarios | `datos` |
-|---|---|---|
-| `oferta.creada` | Chofer destinatario | La oferta (§5.5). |
-| `oferta.anulada` / `oferta.vencida` | Chofer destinatario | `{ "ofertaId", "viajeId" }` |
-| `viaje.estado_cambiado` | Pasajero y chofer asignado | `{ "viajeId", "estadoAnterior", "estado", "choferId" }` |
-| `viaje.ubicacion_chofer` | Pasajero y chofer asignado, solo con viaje activo | `{ "viajeId", "punto", "actualizadaEn" }` |
-| `viaje.sin_choferes` | Pasajero | `{ "viajeId" }` |
-| `cobro.registrado` | Pasajero y chofer del viaje | `{ "viajeId", "cobroId", "montoCentavos", "estado" }` |
+| Evento | Cuándo | Destinatarios | `datos` |
+|---|---|---|---|
+| `oferta.creada` | La búsqueda le ofrece el viaje a un chofer. | Chofer destinatario | La oferta (§5.5). |
+| `viaje.estado_cambiado` | Aceptar (directo u oferta), en camino, iniciar, finalizar o cancelar. | Pasajero y chofer asignado | `{ "viajeId", "estado", "choferId" }` |
+| `viaje.ubicacion_chofer` | Cada envío de ubicación con el viaje en seguimiento (sin filtro de distancia). | Pasajero y chofer asignado | `{ "viajeId", "punto", "actualizadaEn" }` |
+| `viaje.sin_choferes` | No quedan candidatos (RF-22). | Pasajero | `{ "viajeId" }` |
+| `cobro.registrado` | Finalizar, la primera vez (no en un reintento con la misma clave). | Pasajero y chofer | `{ "viajeId", "cobroId", "montoCentavos", "estado" }` |
+
+Respecto de la propuesta original: `viaje.estado_cambiado` no lleva `estadoAnterior` (la transición se lee del estado nuevo y el cliente ya tiene el anterior), y `oferta.anulada` y `oferta.vencida` quedan pendientes: el chofer se entera por `estado.actual` o `GET /ofertas`.
+
+Ejemplo real del stream de un pasajero (`curl -N -H "Authorization: Bearer <token>" http://localhost:3000/eventos`):
+
+```text
+retry: 2000
+
+event: estado.actual
+data: {"tipo":"estado.actual","ocurridoEn":"2026-11-30T18:40:12.000Z","datos":{"viajes":[],"ofertas":[]}}
+
+id: 1
+event: viaje.estado_cambiado
+data: {"tipo":"viaje.estado_cambiado","ocurridoEn":"2026-11-30T18:40:12.000Z","datos":{"viajeId":"5d2e8f14-6a3b-4c7d-9e1f-2a3b4c5d6e10","estado":"ASIGNADO","choferId":"c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e03"}}
+
+id: 2
+event: viaje.ubicacion_chofer
+data: {"tipo":"viaje.ubicacion_chofer","ocurridoEn":"2026-11-30T18:40:14.000Z","datos":{"viajeId":"5d2e8f14-6a3b-4c7d-9e1f-2a3b4c5d6e10","punto":{"lat":-34.6001,"lng":-58.3816},"actualizadaEn":"2026-11-30T18:40:14.000Z"}}
+```
 
 ### 5.8 Cobro simulado
 
@@ -1594,8 +1643,9 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | `PUT /choferes/yo/ubicacion` | ✗ | propio (habilitado) | ✗ | ✗ | ✗ |
 | `GET /ofertas` | ✗ | propio | ✗ | ✗ | ✗ |
 | `POST /ofertas/{id}/aceptar`, `…/rechazar` | ✗ | propio (destinatario) | ✗ | ✗ | ✗ |
-| *`GET /viajes/{id}/ubicacion`, `…/recorrido`* | propio (activo) | propio (asignado, activo) | ✗ | ✗ | ✗ |
-| *Canal de tiempo real* | propio | propio | ✗ | ✗ | ✗ |
+| `GET /viajes/{id}/ubicacion` | propio (activo) | propio (asignado, activo) | ✗ | ✗ | ✗ |
+| `GET /viajes/{id}/recorrido` | propio | propio (asignado) | ✗ | ✗ | ✗ |
+| `GET /eventos` (canal de tiempo real) | sus eventos | sus eventos | sus eventos | sus eventos | ✗ |
 | `GET /viajes` (historial) | propio | propio | ✗ | ✗ | ✗ |
 | `GET /viajes/activos` | ✗ | ✗ | ✓ | ✓ (solo lectura) | ✗ |
 | `GET /integracion/zonas/{zonaId}/viajes-finalizados` | ✗ | ✗ | ✗ | ✗ | ✓ |
