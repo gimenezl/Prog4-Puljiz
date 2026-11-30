@@ -1550,24 +1550,25 @@ Hoy los casos de uso buscan el recurso **antes** de verificar el permiso: un ide
 
 | Límite | Alcance | Valor por defecto | Configuración | Respuesta al superarlo |
 |---|---|---|---|---|
-| **Global** | Todas las rutas, incluidas `/health` y `/ready`, por IP. | 300 solicitudes por minuto. | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de solicitudes. Intente más tarde."`). |
+| **Global** | Todas las rutas salvo `PUT /choferes/yo/ubicacion`, incluidas `/health` y `/ready`, por IP. | 300 solicitudes por minuto. | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de solicitudes. Intente más tarde."`). |
 | **Login** | `POST /auth/login`, por IP. Solo cuentan los intentos **fallidos** (respuesta 4xx o 5xx). | 5 fallos cada 15 minutos. | `LOGIN_RATE_LIMIT_MAX`, `LOGIN_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Demasiados intentos de inicio de sesión. Intentá más tarde."`). |
 | **Registro** | `POST /auth/registro`, por IP. | 10 solicitudes por minuto. | `REGISTRO_RATE_LIMIT_MAX`, `REGISTRO_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de registros. Intente más tarde."`). |
 | **Viajes** | `POST /viajes`, `/aceptar`, `/en-camino`, `/iniciar`, `/finalizar`, `/cancelar`, `POST /cotizaciones`, `POST /cotizaciones/{id}/confirmar` y las escrituras de `/admin/configuracion`, por IP, con un contador **compartido** entre todas esas rutas. | 30 solicitudes por minuto. | `VIAJES_RATE_LIMIT_MAX`, `VIAJES_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de operaciones sobre viajes. Intente más tarde."`). |
+| **Ubicación** | `PUT /choferes/yo/ubicacion`, **por chofer** (clave `usuarioId` del token, no la IP). Corre después de la autenticación. | 10 envíos cada 10 segundos (el cliente envía cada 2 s; el resto es margen para reintentos). | `UBICACION_RATE_LIMIT_MAX`, `UBICACION_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de envíos de ubicación. Intente más tarde."`). |
 
 - Todos devuelven las cabeceras `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` y `RateLimit-Policy` (borrador 6 del IETF), por ejemplo `RateLimit-Limit: 30`, `RateLimit-Remaining: 29`, `RateLimit-Reset: 60`, `RateLimit-Policy: 30;w=60`, y `Retry-After` en el 429. En las rutas con un límite propio, las cabeceras muestran ese límite y no el global.
 - Los límites de registro y de viajes se suman al global: una solicitud cuenta para los dos.
 - El contador del login es **por IP, no por email**: los fallos con distintos emails desde la misma IP se suman, y al superarlo también se rechaza un login correcto desde esa IP hasta que vence la ventana.
 - Los contadores viven **en memoria del proceso**: con varias instancias cada una cuenta por separado (ADR-0003).
 - `trust proxy` está en `1`: detrás de un proxy, la IP es la del primer salto de `X-Forwarded-For`.
-- `PUT /choferes/yo/ubicacion` no tiene un límite propio todavía: ver §7.2.
+- `PUT /choferes/yo/ubicacion` **no cuenta para el límite global**: muchos choferes detrás de una misma IP (una red móvil o el simulador de carga con 500 choferes cada 2 s, unos 15 000 envíos por minuto) se bloquearían entre sí. Lo cubre su límite por chofer. Un pedido sin token a esa ruta no consume ningún contador, pero se rechaza en la autenticación, que solo verifica una firma y no toca la base.
 - El contador «de viajes» cubre también cotizar, confirmar y las escrituras de configuración; el mensaje de error conserva el texto histórico («operaciones sobre viajes»).
 
 ### 7.2 Límites propuestos para endpoints costosos
 
 | Endpoint | Motivo | Propuesta | Tarjeta |
 |---|---|---|---|
-| `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. Hoy solo la cubre el límite global por IP (300 por minuto): 500 choferes simulados desde una sola máquina cada 2 segundos (unos 15 000 por minuto) quedarían bloqueados. | Límite por chofer (clave `usuarioId`), por ejemplo 1 por segundo, en lugar del global por IP. | E4 · simulador, carga y mediciones |
+| `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. | **Implementado** (§7.1): límite por chofer, fuera del global por IP. | E4 · simulador, carga y mediciones |
 | `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | Límite por usuario, por ejemplo 10 por minuto. | E4 · parte Python |
 
 Los límites por usuario usan el `usuarioId` del token como clave, no la IP. Si se pasa a varias instancias, los contadores se mueven a un almacén compartido.
