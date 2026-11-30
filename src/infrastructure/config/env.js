@@ -63,6 +63,9 @@ const esquemaEntorno = z
       .min(32, 'REPORTES_SERVICE_TOKEN debe tener al menos 32 caracteres.')
       .optional(),
     INTEGRACION_RANGO_MAX_DIAS: z.coerce.number().int().min(1).max(366).default(31),
+    // URL del servicio Python. Sin ella, GET /reportes responde 503.
+    REPORTES_URL: z.url({ protocol: /^https?$/ }).optional(),
+    REPORTES_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(3000),
     // Cotización por demanda (RF-16/RF-23): ventana de conteo, vigencia de la
     // cotización y velocidad media para estimar el tiempo de recorrido.
     DEMANDA_VENTANA_MS: z.coerce.number().int().min(1000).default(300000),

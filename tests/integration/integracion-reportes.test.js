@@ -192,6 +192,62 @@ test('sin credencial configurada rechaza todo, incluso una credencial vacía', a
   assert.equal((await llamar(url, { headers: { authorization: 'Bearer ' } })).status, 401);
 });
 
+test('GET /reportes/zonas/{id}: el administrador ve el reporte de Python; otros roles no', async (t) => {
+  const app = await crearAplicacion(t);
+  const { zona, admin, pasajero } = await prepararViajeFinalizado(app);
+  const reporte = {
+    zonaId: zona.id,
+    desde: '2026-11-01T00:00:00Z',
+    hasta: '2026-11-08T00:00:00Z',
+    viajesFinalizados: 1,
+    sumaTarifasCentavos: 297500,
+    duracionPromedioS: 600,
+    multiplicadorPromedio: '1.00',
+    porcentajeConMultiplicador: 0,
+    calculadoEn: '2026-11-08T10:00:00Z',
+  };
+  const url = `${app.urlBase}/reportes/zonas/${zona.id}`;
+
+  // Todavía no se calculó.
+  let respuesta = await llamar(url, { token: admin.token });
+  assert.equal(respuesta.status, 404);
+
+  app.servicioDeReportes.guardar(reporte);
+  respuesta = await llamar(url, { token: admin.token });
+  assert.equal(respuesta.status, 200);
+  assert.deepEqual(respuesta.cuerpo, { reporte });
+
+  for (const rol of [ROLES.PASAJERO, ROLES.CHOFER, ROLES.OPERADOR_SOPORTE]) {
+    const otro = rol === ROLES.PASAJERO ? pasajero : await app.cuenta(rol);
+    assert.equal((await llamar(url, { token: otro.token })).status, 403, rol);
+  }
+
+  assert.equal((await llamar(url)).status, 401);
+  assert.equal(
+    (await llamar(`${app.urlBase}/reportes/zonas/${randomUUID()}`, { token: admin.token })).status,
+    404,
+  );
+});
+
+test('con Python caído, /reportes responde 503 y el resto de la API sigue andando', async (t) => {
+  const app = await crearAplicacion(t);
+  const { zona, admin, pasajero } = await prepararViajeFinalizado(app);
+
+  app.servicioDeReportes.simularCaida();
+
+  const caido = await llamar(`${app.urlBase}/reportes/zonas/${zona.id}`, { token: admin.token });
+  assert.equal(caido.status, 503);
+  assert.equal(caido.cuerpo.error.codigo, 'SERVICIO_NO_DISPONIBLE');
+
+  assert.equal((await llamar(`${app.urlBase}/health`)).status, 200);
+  const cotizacion = await llamar(`${app.urlBase}/cotizaciones`, {
+    method: 'POST',
+    token: pasajero.token,
+    body: { origen: ORIGEN, destino: DESTINO },
+  });
+  assert.equal(cotizacion.status, 201);
+});
+
 test('valida el rango y la zona', async (t) => {
   const app = await crearAplicacion(t);
   const { zona } = await prepararViajeFinalizado(app);

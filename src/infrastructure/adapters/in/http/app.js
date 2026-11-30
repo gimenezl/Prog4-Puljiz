@@ -18,6 +18,7 @@ import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createIntegracionRouter } from './routes/integracion.routes.js';
 import { createOfertasRouter } from './routes/ofertas.routes.js';
+import { createReportesRouter } from './routes/reportes.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
 
@@ -35,6 +36,7 @@ export function createHttpApp({
   cotizaciones,
   configuracion,
   integracion,
+  reportes,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -157,6 +159,22 @@ export function createHttpApp({
           ...cotizaciones,
           autenticacionRequerida,
           limitadorViajes,
+        }),
+      );
+    }
+
+    if (reportes) {
+      app.use(
+        '/reportes',
+        createReportesRouter({
+          obtenerReporteDeZona: reportes.obtenerReporteDeZona,
+          autenticacionRequerida,
+          // Cada consulta llama a otro servicio: límite más bajo que el general.
+          limitadorReportes: crearLimitador({
+            windowMs: opcionesRateLimit.reportes?.windowMs ?? 60_000,
+            limit: opcionesRateLimit.reportes?.limit ?? 10,
+            mensaje: 'Se superó el límite de consultas de reportes. Intente más tarde.',
+          }),
         }),
       );
     }

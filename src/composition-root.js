@@ -37,6 +37,9 @@ import { PostgresVehiculoRepository } from './infrastructure/adapters/out/persis
 import { PostgresViajeRepository } from './infrastructure/adapters/out/persistence/postgres-viaje-repository.js';
 import { SimuladorDeCobroDeterminista } from './infrastructure/adapters/out/payments/simulador-de-cobro-determinista.js';
 import { SimuladorDeCobroEnMemoria } from './infrastructure/adapters/out/payments/simulador-de-cobro-en-memoria.js';
+import { HttpServicioDeReportes } from './infrastructure/adapters/out/reportes/http-servicio-de-reportes.js';
+import { InMemoryServicioDeReportes } from './infrastructure/adapters/out/reportes/in-memory-servicio-de-reportes.js';
+import { crearObtenerReporteDeZona } from './application/use-cases/reportes/obtener-reporte-de-zona.js';
 import { BcryptPasswordHasher } from './infrastructure/adapters/out/security/bcrypt-password-hasher.js';
 import { InMemoryPasswordHasher } from './infrastructure/adapters/out/security/in-memory-password-hasher.js';
 import { InMemoryTokenService } from './infrastructure/adapters/out/security/in-memory-token-service.js';
@@ -212,6 +215,16 @@ export function composeApplication(entorno) {
     ? new SimuladorDeCobroEnMemoria()
     : new SimuladorDeCobroDeterminista();
 
+  // ADR-0007: Python es opcional para Node. Si no responde, solo falla /reportes.
+  const servicioDeReportes = usaAdaptadoresFalsos
+    ? new InMemoryServicioDeReportes()
+    : new HttpServicioDeReportes({
+        urlBase: entorno.REPORTES_URL,
+        credencial: entorno.REPORTES_SERVICE_TOKEN,
+        timeoutMs: entorno.REPORTES_TIMEOUT_MS,
+        logger,
+      });
+
   const servicioDeTokens = usaAdaptadoresFalsos
     ? new InMemoryTokenService({
         minutosDeVida: entorno.JWT_EXPIRES_IN_MINUTES,
@@ -324,6 +337,10 @@ export function composeApplication(entorno) {
     repositorioZonas,
     repositorioViajes,
     rangoMaximoMs: entorno.INTEGRACION_RANGO_MAX_DIAS * 86_400_000,
+  });
+  const obtenerReporteDeZona = crearObtenerReporteDeZona({
+    repositorioZonas,
+    servicioDeReportes,
   });
   const listarViajesDisponibles = crearListarViajesDisponibles({
     repositorioViajes,
@@ -545,6 +562,7 @@ export function composeApplication(entorno) {
       listarViajesFinalizadosPorZona,
       credencialDeServicio: entorno.REPORTES_SERVICE_TOKEN,
     },
+    reportes: { obtenerReporteDeZona },
     corsOrigin: entorno.CORS_ORIGIN,
     bodyLimit: entorno.BODY_LIMIT,
     rateLimit: {
@@ -614,6 +632,7 @@ export function composeApplication(entorno) {
     iniciarBarridoOfertas,
     detenerBarridoOfertas,
     simuladorDeCobro,
+    servicioDeReportes,
     unidadDeTrabajo,
     hasherContrasenas,
     servicioDeTokens,
