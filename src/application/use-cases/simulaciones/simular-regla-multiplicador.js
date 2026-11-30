@@ -1,7 +1,7 @@
 import { ROLES } from '../../../domain/entities/usuario.js';
 import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
 import { calcularMultiplicador } from '../../../domain/services/multiplicador.js';
-import { empaquetarViajes } from '../../services/simulacion-de-regla.js';
+import { crearEmpaquetador } from '../../services/simulacion-de-regla.js';
 
 export const ESTRATEGIAS_SIMULACION = Object.freeze({
   WORKER: 'WORKER',
@@ -22,6 +22,7 @@ export function crearSimularReglaMultiplicador({
   ejecutorBloqueante,
   permitirBloqueante,
   rangoMaximoMs,
+  tamanoPagina = 5000,
 }) {
   return async function simularReglaMultiplicador({
     solicitante,
@@ -54,14 +55,24 @@ export function crearSimularReglaMultiplicador({
     // Valida la regla antes de leer la base: una regla inválida no cuesta nada.
     calcularMultiplicador({ regla: reglaCompleta, solicitudes: 0, choferesDisponibles: 0 });
 
-    const registros = await fuenteDeSimulacion.listarFinalizados({ desde, hasta });
+    // Lee y empaqueta por páginas: entre página y página el event loop atiende
+    // otros pedidos y no se acumulan cientos de miles de objetos (ADR-0008).
+    const empaquetador = crearEmpaquetador();
+    for await (const pagina of fuenteDeSimulacion.recorrerFinalizados({
+      desde,
+      hasta,
+      tamanoPagina,
+    })) {
+      empaquetador.agregar(pagina);
+    }
+
     const ejecutor =
       estrategia === ESTRATEGIAS_SIMULACION.BLOQUEANTE ? ejecutorBloqueante : ejecutorFinal;
 
     const inicio = performance.now();
     const resumen = await ejecutor.ejecutar({
       regla: reglaCompleta,
-      paquete: empaquetarViajes(registros),
+      paquete: empaquetador.terminar(),
     });
 
     return {

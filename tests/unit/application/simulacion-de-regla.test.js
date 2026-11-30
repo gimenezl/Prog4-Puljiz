@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   buffersTransferibles,
+  crearEmpaquetador,
   empaquetarViajes,
   simularRegla,
 } from '../../../src/application/services/simulacion-de-regla.js';
@@ -135,4 +136,18 @@ test('una regla inválida se rechaza como DATOS_INVALIDOS', () => {
       }),
     (error) => error.codigo === 'DATOS_INVALIDOS',
   );
+});
+
+test('el empaquetador por páginas crece y da lo mismo que empaquetar todo junto', () => {
+  const muchos = Array.from({ length: 50 }, (_, i) => HISTORIAL[i % HISTORIAL.length]);
+  const empaquetador = crearEmpaquetador(4);
+
+  for (let i = 0; i < muchos.length; i += 7) empaquetador.agregar(muchos.slice(i, i + 7));
+
+  const porPaginas = empaquetador.terminar();
+  const todoJunto = empaquetarViajes(muchos);
+
+  assert.equal(porPaginas.cantidad, 50);
+  assert.equal(porPaginas.columnas.solicitudes.length, 50);
+  assert.deepEqual(porPaginas, todoJunto);
 });

@@ -15,8 +15,8 @@ export class InMemoryFuenteDeSimulacion {
     this.#repositorioTarifas = repositorioTarifas;
   }
 
-  async listarFinalizados({ desde, hasta }) {
-    const registros = [];
+  async *recorrerFinalizados({ desde, hasta, tamanoPagina = 5000 }) {
+    let pagina = [];
 
     for (const viaje of this.#repositorioViajes.instantaneaMemoria().values()) {
       if (
@@ -33,7 +33,7 @@ export class InMemoryFuenteDeSimulacion {
         cotizacion && (await this.#repositorioTarifas.buscarPorId(cotizacion.tarifaId));
       if (!tarifa) continue;
 
-      registros.push({
+      pagina.push({
         zonaId: cotizacion.zonaId,
         solicitudes: cotizacion.solicitudesUsadas,
         choferesDisponibles: cotizacion.choferesDisponiblesUsados,
@@ -49,8 +49,13 @@ export class InMemoryFuenteDeSimulacion {
         precioActualCentavos: viaje.precioFijadoCentavos,
         multiplicadorActual: viaje.multiplicadorFijado,
       });
+
+      if (pagina.length === tamanoPagina) {
+        yield pagina;
+        pagina = [];
+      }
     }
 
-    return registros;
+    if (pagina.length > 0) yield pagina;
   }
 }

@@ -144,7 +144,9 @@ describirPostgres('fuente de datos de la simulación de reglas (ADR-0008)', () =
     await crearViaje({ cerradoEn: '2026-11-08T00:00:00Z' });
     await crearViaje({ cerradoEn: '2026-11-03T10:00:00Z', estado: 'EN_CURSO' });
 
-    const registros = await fuente.listarFinalizados({ desde: DESDE, hasta: HASTA });
+    const registros = (
+      await Array.fromAsync(fuente.recorrerFinalizados({ desde: DESDE, hasta: HASTA }))
+    ).flat();
 
     assert.deepEqual(registros, [
       {
@@ -164,5 +166,24 @@ describirPostgres('fuente de datos de la simulación de reglas (ADR-0008)', () =
         multiplicadorActual: '1.5000',
       },
     ]);
+  });
+
+  test('pagina por clave sin repetir ni saltear filas', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await crearViaje({ cerradoEn: `2026-11-0${i + 2}T10:00:00Z` });
+    }
+
+    const paginas = await Array.fromAsync(
+      fuente.recorrerFinalizados({ desde: DESDE, hasta: HASTA, tamanoPagina: 2 }),
+    );
+
+    assert.deepEqual(
+      paginas.map((pagina) => pagina.length),
+      [2, 2, 1],
+    );
+    const { rows } = await baseDeDatos.query(
+      `SELECT count(DISTINCT id)::int AS n FROM viajes WHERE estado = 'FINALIZADO'`,
+    );
+    assert.equal(paginas.flat().length, rows[0].n);
   });
 });
