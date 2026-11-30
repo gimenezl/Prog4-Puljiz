@@ -31,6 +31,15 @@ function paginar(viajes, antesDe, limite) {
  */
 export class InMemoryViajeRepository {
   #porId = new Map();
+  #repositorioCotizaciones;
+
+  /**
+   * `repositorioCotizaciones` solo hace falta para `listarFinalizadosPorZona`:
+   * en memoria no hay JOIN, así que la zona se busca en la cotización.
+   */
+  constructor({ repositorioCotizaciones = null } = {}) {
+    this.#repositorioCotizaciones = repositorioCotizaciones;
+  }
 
   async crear(viaje, _ejecutor) {
     if (this.#porId.has(viaje.id)) {
@@ -100,6 +109,30 @@ export class InMemoryViajeRepository {
           a.viaje.id.localeCompare(b.viaje.id),
       )
       .slice(0, limite);
+  }
+
+  async listarFinalizadosPorZona(zonaId, { desde, hasta }, _ejecutor) {
+    if (this.#repositorioCotizaciones === null) {
+      throw new Error('Falta repositorioCotizaciones para filtrar por zona.');
+    }
+
+    const candidatos = [...this.#porId.values()].filter(
+      (viaje) =>
+        viaje.estado === ESTADOS_VIAJE.FINALIZADO &&
+        viaje.cotizacionId !== null &&
+        viaje.cerradoEn.getTime() >= desde.getTime() &&
+        viaje.cerradoEn.getTime() < hasta.getTime(),
+    );
+
+    const deLaZona = [];
+    for (const viaje of candidatos) {
+      const cotizacion = await this.#repositorioCotizaciones.buscarPorId(viaje.cotizacionId);
+      if (cotizacion?.zonaId === zonaId) deLaZona.push(viaje);
+    }
+
+    return deLaZona.sort(
+      (a, b) => a.cerradoEn.getTime() - b.cerradoEn.getTime() || a.id.localeCompare(b.id),
+    );
   }
 
   async listarActivosDesde(desde, _ejecutor) {

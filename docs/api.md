@@ -1007,7 +1007,8 @@ Cualquier método o ruta no declarados responde:
 ## 5. Endpoints propuestos
 
 Los bloques §5.2 y §5.3 ya están **implementados** en la rama E2, §5.5 quedó
-**implementado** con RF-07/RF-22 y §5.6 con RF-09/RF-10; el resto sigue
+**implementado** con RF-07/RF-22, §5.6 con RF-09/RF-10, §5.9 en E5 y el lado
+Node de §5.10 con la integración Python; el resto sigue
 propuesto (E4 y E5). Cada tarjeta puede ajustar nombres o campos, pero cualquier
 cambio se refleja aquí en el mismo PR. Valen las convenciones de §1: esquemas
 estrictos, sin importes del cliente, montos en centavos, multiplicador como
@@ -1490,13 +1491,23 @@ propuestos para más adelante:
 
 ### 5.10 Integración con Python
 
-Todas: **Propuesto — tarjeta E4 · parte Python**. Implementan ADR-0007 y `docs/python.md` §3.
+Lado Node: **implementado** (tarjeta E4 · Parte Python — Servicio de reportes por zona). Implementan ADR-0007 y `docs/python.md` §3. Los endpoints propios de Python siguen en la tarjeta de Python.
+
+Configuración (`src/infrastructure/config/env.js`):
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `REPORTES_SERVICE_TOKEN` | Credencial que comparten Node y Python, en los dos sentidos. Mínimo 32 caracteres. Sin ella, `/integracion` rechaza todo (fail-closed). | sin valor |
+| `REPORTES_URL` | URL base del servicio Python. Sin ella, `/reportes` responde `503`. | sin valor (`http://reportes:8000` en Compose) |
+| `REPORTES_TIMEOUT_MS` | Tiempo máximo de espera de cada llamada a Python. | `3000` |
+| `INTEGRACION_RANGO_MAX_DIAS` | Rango máximo de `desde`–`hasta`. | `31` |
 
 #### `GET /integracion/zonas/{zonaId}/viajes-finalizados`
 
 - **Roles:** solo el **servicio Python**, con `Authorization: Bearer <REPORTES_SERVICE_TOKEN>`. No acepta JWT de usuarios: un token de usuario recibe `401 NO_AUTENTICADO`. La comparación de la credencial es en tiempo constante.
-- **Parámetros de consulta:** `desde` y `hasta` (ISO-8601, obligatorios; `desde` anterior a `hasta`; rango máximo a configurar, propuesta: 31 días).
-- **Descripción:** viajes `FINALIZADO` cuyo origen está en la zona, **sin datos personales** (sin nombres, emails ni ubicaciones).
+- **Parámetros de consulta:** `desde` y `hasta` (ISO-8601 **con zona horaria**, obligatorios; `desde` anterior a `hasta`; rango máximo `INTEGRACION_RANGO_MAX_DIAS`). El rango es semiabierto: incluye `desde` y excluye `hasta`, así dos semanas seguidas no cuentan dos veces el mismo viaje. Esquema estricto: otro parámetro da `400`.
+- **Descripción:** viajes `FINALIZADO` cuyo `cerradoEn` cae en el rango y cuya **cotización** es de la zona, del más viejo al más nuevo. La zona sale de la cotización porque es la que fijó el multiplicador; los viajes de la ruta legacy `POST /viajes` no tienen cotización ni zona, y no aparecen. La respuesta es una proyección con lista blanca de campos, **sin datos personales** (sin pasajero, chofer, nombres, emails ni ubicaciones).
+- **Campos:** `finalizadoEn` es `cerradoEn`; `duracionS` es `cerradoEn − iniciadoEn` en segundos; `multiplicador` es el `multiplicadorFijado` con cuatro decimales. Mientras no exista la tarifa final (RF-12), `tarifaFinalCentavos` es `precioFijadoCentavos`, que es lo que hoy se cobra al finalizar.
 - **Éxito:** `200 OK`
 
 ```json
@@ -1510,18 +1521,19 @@ Todas: **Propuesto — tarjeta E4 · parte Python**. Implementan ADR-0007 y `doc
       "finalizadoEn": "2026-11-02T14:10:00.000Z",
       "duracionS": 840,
       "tarifaFinalCentavos": 297500,
-      "multiplicador": "1.25"
+      "multiplicador": "1.2500"
     }
   ]
 }
 ```
 
-- **Errores:** `400 DATOS_INVALIDOS` (rango inválido), `401 NO_AUTENTICADO` (sin credencial o credencial incorrecta), `404 NO_ENCONTRADO` (zona inexistente).
+- **Errores:** `400 DATOS_INVALIDOS` (rango inválido, fecha sin zona horaria o identificador inválido), `401 NO_AUTENTICADO` (sin credencial, credencial incorrecta, JWT de usuario o credencial no configurada en el servidor), `404 NO_ENCONTRADO` (zona inexistente).
 
 #### `GET /reportes/zonas/{zonaId}`
 
 - **Roles:** `ADMINISTRADOR`.
-- **Descripción:** Node reenvía la consulta al `GET /reportes/zonas/{zonaId}` de Python con tiempo máximo de espera (propuesta: 3 s) y devuelve el último reporte guardado. Python no vuelve a llamar a Node en esta consulta.
+- **Descripción:** Node primero verifica que la zona exista (un id inexistente no llega a Python). Después reenvía la consulta al `GET /reportes/zonas/{zonaId}` de Python con la credencial de servicio y `REPORTES_TIMEOUT_MS` de tiempo máximo, y devuelve el último reporte guardado. La respuesta de Python se valida con un esquema: si no respeta el contrato, se trata como servicio no disponible. Python no vuelve a llamar a Node en esta consulta.
+- **Límite:** 10 consultas por minuto por administrador (§7.1), porque cada una llama a otro servicio.
 - **Éxito:** `200 OK`
 
 ```json
@@ -1540,7 +1552,7 @@ Todas: **Propuesto — tarjeta E4 · parte Python**. Implementan ADR-0007 y `doc
 }
 ```
 
-- **Errores:** `403 NO_AUTORIZADO`, `404 NO_ENCONTRADO` (zona inexistente o reporte nunca calculado), `503 SERVICIO_NO_DISPONIBLE` (propuesto: Python no respondió a tiempo). Una caída de Python no afecta al resto de la API.
+- **Errores:** `401 NO_AUTENTICADO`, `403 NO_AUTORIZADO` (cualquier rol que no sea administrador), `404 NO_ENCONTRADO` (zona inexistente o reporte nunca calculado, cuando Python responde `404`), `429 DEMASIADAS_SOLICITUDES`, `503 SERVICIO_NO_DISPONIBLE` (Python no respondió a tiempo, rechazó la conexión, respondió `5xx`, rompió el contrato o `REPORTES_URL` no está configurada). Una caída de Python no afecta al resto de la API: está probado en `tests/integration/integracion-reportes.test.js`.
 
 Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `GET /health`) los documenta su README; no forman parte de esta API.
 
@@ -1586,8 +1598,8 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | *Canal de tiempo real* | propio | propio | ✗ | ✗ | ✗ |
 | `GET /viajes` (historial) | propio | propio | ✗ | ✗ | ✗ |
 | `GET /viajes/activos` | ✗ | ✗ | ✓ | ✓ (solo lectura) | ✗ |
-| *`GET /integracion/zonas/{zonaId}/viajes-finalizados`* | ✗ | ✗ | ✗ | ✗ | ✓ |
-| *`GET /reportes/zonas/{zonaId}`* | ✗ | ✗ | ✗ | ✓ | ✗ |
+| `GET /integracion/zonas/{zonaId}/viajes-finalizados` | ✗ | ✗ | ✗ | ✗ | ✓ |
+| `GET /reportes/zonas/{zonaId}` | ✗ | ✗ | ✗ | ✓ | ✗ |
 
 Notas sobre la tabla:
 
@@ -1620,6 +1632,7 @@ Hoy los casos de uso buscan el recurso **antes** de verificar el permiso: un ide
 | **Registro** | `POST /auth/registro`, por IP. | 10 solicitudes por minuto. | `REGISTRO_RATE_LIMIT_MAX`, `REGISTRO_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de registros. Intente más tarde."`). |
 | **Viajes** | `POST /viajes`, `/aceptar`, `/en-camino`, `/iniciar`, `/finalizar`, `/cancelar`, `POST /cotizaciones`, `POST /cotizaciones/{id}/confirmar` y las escrituras de `/admin/configuracion`, por IP, con un contador **compartido** entre todas esas rutas. | 30 solicitudes por minuto. | `VIAJES_RATE_LIMIT_MAX`, `VIAJES_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de operaciones sobre viajes. Intente más tarde."`). |
 | **Ubicación** | `PUT /choferes/yo/ubicacion`, **por chofer** (clave `usuarioId` del token, no la IP). Corre después de la autenticación. | 10 envíos cada 10 segundos (el cliente envía cada 2 s; el resto es margen para reintentos). | `UBICACION_RATE_LIMIT_MAX`, `UBICACION_RATE_LIMIT_WINDOW_MS` | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de envíos de ubicación. Intente más tarde."`). |
+| **Reportes** | `GET /reportes/zonas/{zonaId}`, **por administrador** (clave `usuarioId`). Se suma al global. | 10 consultas por minuto. | — | `429 DEMASIADAS_SOLICITUDES` (`"Se superó el límite de consultas de reportes. Intente más tarde."`). |
 
 - Todos devuelven las cabeceras `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` y `RateLimit-Policy` (borrador 6 del IETF), por ejemplo `RateLimit-Limit: 30`, `RateLimit-Remaining: 29`, `RateLimit-Reset: 60`, `RateLimit-Policy: 30;w=60`, y `Retry-After` en el 429. En las rutas con un límite propio, las cabeceras muestran ese límite y no el global.
 - Los límites de registro y de viajes se suman al global: una solicitud cuenta para los dos.
@@ -1634,7 +1647,7 @@ Hoy los casos de uso buscan el recurso **antes** de verificar el permiso: un ide
 | Endpoint | Motivo | Propuesta | Tarjeta |
 |---|---|---|---|
 | `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. | **Implementado** (§7.1): límite por chofer, fuera del global por IP. | E4 · simulador, carga y mediciones |
-| `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | Límite por usuario, por ejemplo 10 por minuto. | E4 · parte Python |
+| `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | **Implementado** (§7.1): 10 por minuto por administrador (clave `usuarioId`). | E4 · parte Python |
 
 Los límites por usuario usan el `usuarioId` del token como clave, no la IP. Si se pasa a varias instancias, los contadores se mueven a un almacén compartido.
 

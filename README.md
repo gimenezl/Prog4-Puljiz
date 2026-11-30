@@ -214,6 +214,8 @@ Endpoints:
 | `PUT` | `/choferes/yo/vehiculo` | `CHOFER`; crea o edita su vehículo |
 | `PUT` | `/choferes/yo/ubicacion` | `CHOFER` habilitado |
 | `PATCH` | `/choferes/:usuarioId/habilitacion` | `ADMINISTRADOR`; exige vehículo para habilitar |
+| `GET` | `/reportes/zonas/:zonaId` | `ADMINISTRADOR`; último reporte del servicio Python, `503` si no responde |
+| `GET` | `/integracion/zonas/:zonaId/viajes-finalizados` | Solo el servicio Python, con `REPORTES_SERVICE_TOKEN` (`?desde`, `?hasta`) |
 | `POST` | `/admin/simulaciones/regla-multiplicador` | `ADMINISTRADOR`; cuánto se hubiera cobrado con una regla propuesta (worker thread, ADR-0008) |
 
 - Las contraseñas se almacenan con **bcrypt** (`PASSWORD_HASH_COST`, por defecto

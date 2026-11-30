@@ -60,6 +60,16 @@ const esquemaEntorno = z
     OFERTA_VIGENCIA_MS: z.coerce.number().int().min(1000).default(30000),
     OFERTA_BUSQUEDA_TOTAL_MS: z.coerce.number().int().min(1000).default(120000),
     OFERTA_BARRIDO_MS: z.coerce.number().int().min(100).default(5000),
+    // Integración con el servicio de reportes Python (ADR-0007). Sin
+    // credencial, el endpoint de integración rechaza todas las llamadas.
+    REPORTES_SERVICE_TOKEN: z
+      .string()
+      .min(32, 'REPORTES_SERVICE_TOKEN debe tener al menos 32 caracteres.')
+      .optional(),
+    INTEGRACION_RANGO_MAX_DIAS: z.coerce.number().int().min(1).max(366).default(31),
+    // URL del servicio Python. Sin ella, GET /reportes responde 503.
+    REPORTES_URL: z.url({ protocol: /^https?$/ }).optional(),
+    REPORTES_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(3000),
     // Simulación de reglas de multiplicador (tarea pesada, ADR-0008).
     SIMULACION_MAX_CONCURRENTES: z.coerce.number().int().min(1).max(16).default(2),
     SIMULACION_TIMEOUT_MS: z.coerce.number().int().min(1000).default(30000),

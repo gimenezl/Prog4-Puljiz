@@ -37,6 +37,9 @@ import { PostgresVehiculoRepository } from './infrastructure/adapters/out/persis
 import { PostgresViajeRepository } from './infrastructure/adapters/out/persistence/postgres-viaje-repository.js';
 import { SimuladorDeCobroDeterminista } from './infrastructure/adapters/out/payments/simulador-de-cobro-determinista.js';
 import { SimuladorDeCobroEnMemoria } from './infrastructure/adapters/out/payments/simulador-de-cobro-en-memoria.js';
+import { HttpServicioDeReportes } from './infrastructure/adapters/out/reportes/http-servicio-de-reportes.js';
+import { InMemoryServicioDeReportes } from './infrastructure/adapters/out/reportes/in-memory-servicio-de-reportes.js';
+import { crearObtenerReporteDeZona } from './application/use-cases/reportes/obtener-reporte-de-zona.js';
 import { EjecutorEnHiloPrincipal } from './infrastructure/adapters/out/simulacion/ejecutor-en-hilo-principal.js';
 import { EjecutorEnWorker } from './infrastructure/adapters/out/simulacion/ejecutor-en-worker.js';
 import { InMemoryFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/in-memory-fuente-de-simulacion.js';
@@ -92,6 +95,7 @@ import { crearIniciarViaje } from './application/use-cases/viajes/iniciar-viaje.
 import { crearMarcarEnCamino } from './application/use-cases/viajes/marcar-en-camino.js';
 import { crearListarHistorial } from './application/use-cases/viajes/listar-historial.js';
 import { crearListarViajesActivos } from './application/use-cases/viajes/listar-viajes-activos.js';
+import { crearListarViajesFinalizadosPorZona } from './application/use-cases/integracion/listar-viajes-finalizados-por-zona.js';
 import { crearListarViajesDisponibles } from './application/use-cases/viajes/listar-viajes-disponibles.js';
 import { crearObtenerCobro } from './application/use-cases/viajes/obtener-cobro.js';
 import { crearObtenerViaje } from './application/use-cases/viajes/obtener-viaje.js';
@@ -128,8 +132,12 @@ export function composeApplication(entorno) {
     ? new InMemoryChoferRepository()
     : new PostgresChoferRepository({ baseDeDatos });
 
+  const repositorioCotizaciones = usaAdaptadoresFalsos
+    ? new InMemoryCotizacionRepository()
+    : new PostgresCotizacionRepository({ baseDeDatos });
+
   const repositorioViajes = usaAdaptadoresFalsos
-    ? new InMemoryViajeRepository()
+    ? new InMemoryViajeRepository({ repositorioCotizaciones })
     : new PostgresViajeRepository({ baseDeDatos });
 
   const repositorioOfertas = usaAdaptadoresFalsos
@@ -168,10 +176,6 @@ export function composeApplication(entorno) {
   const repositorioReglas = usaAdaptadoresFalsos
     ? new InMemoryReglaRepository()
     : new PostgresReglaRepository({ baseDeDatos });
-
-  const repositorioCotizaciones = usaAdaptadoresFalsos
-    ? new InMemoryCotizacionRepository()
-    : new PostgresCotizacionRepository({ baseDeDatos });
 
   const unidadDeTrabajo = usaAdaptadoresFalsos
     ? new InMemoryUnitOfWork({
@@ -216,6 +220,16 @@ export function composeApplication(entorno) {
   const simuladorDeCobro = usaAdaptadoresFalsos
     ? new SimuladorDeCobroEnMemoria()
     : new SimuladorDeCobroDeterminista();
+
+  // ADR-0007: Python es opcional para Node. Si no responde, solo falla /reportes.
+  const servicioDeReportes = usaAdaptadoresFalsos
+    ? new InMemoryServicioDeReportes()
+    : new HttpServicioDeReportes({
+        urlBase: entorno.REPORTES_URL,
+        credencial: entorno.REPORTES_SERVICE_TOKEN,
+        timeoutMs: entorno.REPORTES_TIMEOUT_MS,
+        logger,
+      });
 
   const servicioDeTokens = usaAdaptadoresFalsos
     ? new InMemoryTokenService({
@@ -325,6 +339,15 @@ export function composeApplication(entorno) {
   const obtenerCobro = crearObtenerCobro({ repositorioViajes, repositorioCobros });
   const listarHistorial = crearListarHistorial({ repositorioViajes });
   const listarViajesActivos = crearListarViajesActivos({ repositorioViajes });
+  const listarViajesFinalizadosPorZona = crearListarViajesFinalizadosPorZona({
+    repositorioZonas,
+    repositorioViajes,
+    rangoMaximoMs: entorno.INTEGRACION_RANGO_MAX_DIAS * 86_400_000,
+  });
+  const obtenerReporteDeZona = crearObtenerReporteDeZona({
+    repositorioZonas,
+    servicioDeReportes,
+  });
 
   // Tarea pesada (ADR-0008). Los dos ejecutores existen siempre: el
   // bloqueante solo se usa si SIMULACION_PERMITIR_BLOQUEANTE=true, para medir.
@@ -564,6 +587,11 @@ export function composeApplication(entorno) {
       publicarRegla,
       listarReglas,
     },
+    integracion: {
+      listarViajesFinalizadosPorZona,
+      credencialDeServicio: entorno.REPORTES_SERVICE_TOKEN,
+    },
+    reportes: { obtenerReporteDeZona },
     corsOrigin: entorno.CORS_ORIGIN,
     bodyLimit: entorno.BODY_LIMIT,
     rateLimit: {
@@ -638,6 +666,7 @@ export function composeApplication(entorno) {
     iniciarBarridoOfertas,
     detenerBarridoOfertas,
     simuladorDeCobro,
+    servicioDeReportes,
     unidadDeTrabajo,
     hasherContrasenas,
     servicioDeTokens,
