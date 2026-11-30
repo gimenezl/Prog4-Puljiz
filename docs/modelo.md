@@ -186,7 +186,7 @@ Un chofer solo es elegible si su ubicación vigente es reciente. La antigüedad 
 | `registradaEn` | Instante | Sí | Instante de recepción en el servidor. |
 | `fase` | Enumeración | Sí | Estado del viaje al registrarla: `ACERCAMIENTO` (`ASIGNADO` o `CHOFER_EN_CAMINO`) o `EN_CURSO`. La distancia real de la tarifa final usa solo los puntos `EN_CURSO`. |
 
-**Política de retención y agregación: pendiente de RF-20.** El modelo solo exige que se pueda reconstruir el recorrido de cada viaje y que el volumen no crezca sin control. Las opciones (conservar todo un plazo, reducir la frecuencia de puntos, conservar solo una polilínea simplificada) se resuelven en esa tarjeta.
+**Política de retención y agregación (resuelta en RF-20, ADR-0009):** se guarda un punto solo si es el primero del viaje, si cambió la fase o si está a 20 m o más del anterior (`RECORRIDO_DISTANCIA_MINIMA_M`). Un barrido periódico borra los puntos de los viajes cerrados hace más de 90 días (`RECORRIDO_RETENCION_DIAS`).
 
 ### 4.5 ZonaDeDemanda
 
@@ -1169,8 +1169,8 @@ sequenceDiagram
 | Q10 | Con qué estado cierra la cancelación del operador de soporte, y si el pasajero puede cancelar un viaje `EN_CURSO`. | Estado nuevo `CANCELADO_POR_SOPORTE`. El pasajero no puede cancelar en curso. | E3 · RF-09 y E5 · RF-15 |
 | Q11 | Si habilitar a un chofer exige tener un vehículo registrado. | Sí, lo exige. | E2 · RF-02 |
 | Q12 | Qué pasa si se inhabilita a un chofer con un viaje activo. | Se permite; el viaje continúa y el chofer queda `INHABILITADO` al terminar. Alternativa: rechazar la inhabilitación mientras esté ocupado. | E2 · RF-02 |
-| Q13 | Si existe una ubicación **en vivo del pasajero** (RF-21 menciona que el chofer asignado la ve). | Este modelo solo registra el **origen** como punto de recogida. Si hace falta posición en vivo, se agrega una entidad análoga a UbicaciónChofer. | E4 · RF-21 y E4 · Decisión de tiempo real |
-| Q14 | Si soporte o el administrador pueden ver el recorrido histórico de un viaje. Retención y agregación de ubicaciones históricas. | Solo los participantes lo ven. Retención sin definir. | E4 · RF-20 y RF-21 |
+| Q13 | Si existe una ubicación **en vivo del pasajero** (RF-21 menciona que el chofer asignado la ve). | Este modelo solo registra el **origen** como punto de recogida. Si hace falta posición en vivo, se agrega una entidad análoga a UbicaciónChofer. **Resuelta (ADR-0009): sin ubicación en vivo del pasajero.** | E4 · RF-21 y E4 · Decisión de tiempo real |
+| Q14 | Si soporte o el administrador pueden ver el recorrido histórico de un viaje. Retención y agregación de ubicaciones históricas. | **Resuelta (ADR-0009):** solo los participantes lo ven; filtro de 20 m y retención de 90 días. | E4 · RF-20 y RF-21 |
 | Q15 | Fuente del reloj cuando hay más de una instancia del servidor. | Un reloj común, por ejemplo el de la base. | E3 · ADR de asignación y cancelación |
 | Q16 | Mecanismo de tiempo real (WebSocket o SSE) para RF-11. | No afecta al modelo: consume las transiciones de la sección 6. | E4 · Decisión de tiempo real |
 | Q17 | Cómo se estima la distancia y el tiempo de una cotización (puerto `EstimadorDeRecorrido`). | Lo calcula siempre el servidor. | E2 · ADR de precio dinámico y cotización |

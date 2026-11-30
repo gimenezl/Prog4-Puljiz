@@ -95,6 +95,17 @@ import { crearIniciarViaje } from './application/use-cases/viajes/iniciar-viaje.
 import { crearMarcarEnCamino } from './application/use-cases/viajes/marcar-en-camino.js';
 import { crearListarHistorial } from './application/use-cases/viajes/listar-historial.js';
 import { crearListarViajesActivos } from './application/use-cases/viajes/listar-viajes-activos.js';
+import { crearPurgarRecorridos } from './application/use-cases/viajes/purgar-recorridos.js';
+import { crearObtenerEstadoActual } from './application/use-cases/viajes/obtener-estado-actual.js';
+import { crearPublicadorDeEventos } from './application/services/eventos-de-viaje.js';
+import { vistaOferta } from './application/services/vista-oferta.js';
+import { CanalSse } from './infrastructure/realtime/canal-sse.js';
+import {
+  crearObtenerRecorridoDelViaje,
+  crearObtenerUbicacionDelViaje,
+} from './application/use-cases/viajes/ubicacion-del-viaje.js';
+import { InMemoryRecorridoRepository } from './infrastructure/adapters/out/persistence/in-memory-recorrido-repository.js';
+import { PostgresRecorridoRepository } from './infrastructure/adapters/out/persistence/postgres-recorrido-repository.js';
 import { crearListarViajesFinalizadosPorZona } from './application/use-cases/integracion/listar-viajes-finalizados-por-zona.js';
 import { crearListarViajesDisponibles } from './application/use-cases/viajes/listar-viajes-disponibles.js';
 import { crearObtenerCobro } from './application/use-cases/viajes/obtener-cobro.js';
@@ -160,6 +171,11 @@ export function composeApplication(entorno) {
     ? new InMemoryUbicacionRepository()
     : new PostgresUbicacionRepository({ baseDeDatos });
 
+  // RF-20: recorrido histórico, en una tabla aparte de la ubicación vigente.
+  const repositorioRecorridos = usaAdaptadoresFalsos
+    ? new InMemoryRecorridoRepository({ repositorioViajes })
+    : new PostgresRecorridoRepository({ baseDeDatos });
+
   // RF-06: con PostgreSQL la búsqueda la resuelve PostGIS con el índice GiST.
   const buscadorDeChoferesCercanos = usaAdaptadoresFalsos
     ? new JavaScriptBuscadorDeChoferes({ repositorioChoferes, repositorioUbicaciones })
@@ -192,6 +208,7 @@ export function composeApplication(entorno) {
           repositorioTarifas,
           repositorioReglas,
           repositorioCotizaciones,
+          repositorioRecorridos,
         ],
       })
     : new PostgresUnitOfWork({ baseDeDatos });
@@ -216,6 +233,23 @@ export function composeApplication(entorno) {
     vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
     logger,
   });
+
+  // RF-11 (ADR-0009): canal SSE y publicador de eventos. Los eventos se
+  // publican DESPUÉS de que cada caso de uso confirmó su transacción: por eso
+  // se agregan acá, decorando el caso de uso, y no dentro de la transacción.
+  const canalDeEventos = new CanalSse({
+    reloj,
+    maxHistorial: entorno.EVENTOS_HISTORIAL,
+    latidoMs: entorno.EVENTOS_LATIDO_MS,
+  });
+  const publicadorDeEventos = crearPublicadorDeEventos({ notificador: canalDeEventos, logger });
+  const conEventos =
+    (casoDeUso, alTerminar) =>
+    async (...argumentos) => {
+      const resultado = await casoDeUso(...argumentos);
+      alTerminar(resultado);
+      return resultado;
+    };
 
   const simuladorDeCobro = usaAdaptadoresFalsos
     ? new SimuladorDeCobroEnMemoria()
@@ -265,7 +299,9 @@ export function composeApplication(entorno) {
   const obtenerPerfilUsuario = crearObtenerPerfilUsuario({ repositorioUsuarios });
   const actualizarPerfilUsuario = crearActualizarPerfilUsuario({ repositorioUsuarios });
 
-  const iniciarBusquedaOferta = crearIniciarBusquedaOferta({ motorOfertas });
+  const iniciarBusquedaOferta = conEventos(crearIniciarBusquedaOferta({ motorOfertas }), (avance) =>
+    publicadorDeEventos.avanceDeBusqueda(avance, vistaOferta),
+  );
 
   const crearViajeBase = crearCrearViaje({
     repositorioViajes,
@@ -298,47 +334,70 @@ export function composeApplication(entorno) {
     return resultado;
   };
 
-  const aceptarViaje = crearAceptarViaje({
-    repositorioViajes,
-    repositorioChoferes,
-    repositorioUbicaciones,
-    repositorioOfertas,
-    unidadDeTrabajo,
-    reloj,
-    vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
-    motorOfertas,
-  });
-  const marcarEnCamino = crearMarcarEnCamino({
-    repositorioViajes,
-    unidadDeTrabajo,
-  });
-  const iniciarViaje = crearIniciarViaje({
-    repositorioViajes,
-    unidadDeTrabajo,
-    reloj,
-  });
-  const cancelarViaje = crearCancelarViaje({
-    repositorioViajes,
-    repositorioChoferes,
-    repositorioOfertas,
-    unidadDeTrabajo,
-    reloj,
-  });
-  const finalizarViaje = crearFinalizarViaje({
-    repositorioViajes,
-    repositorioChoferes,
-    repositorioCobros,
-    repositorioClavesIdempotencia,
-    simuladorDeCobro,
-    unidadDeTrabajo,
-    reloj,
-    generadorIds,
-    ttlIdempotenciaMs: entorno.IDEMPOTENCIA_TTL_MS,
-  });
+  const avisarCambio = (viaje) => publicadorDeEventos.cambioDeViaje(viaje);
+
+  const aceptarViaje = conEventos(
+    crearAceptarViaje({
+      repositorioViajes,
+      repositorioChoferes,
+      repositorioUbicaciones,
+      repositorioOfertas,
+      unidadDeTrabajo,
+      reloj,
+      vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
+      motorOfertas,
+    }),
+    avisarCambio,
+  );
+  const marcarEnCamino = conEventos(
+    crearMarcarEnCamino({ repositorioViajes, unidadDeTrabajo }),
+    avisarCambio,
+  );
+  const iniciarViaje = conEventos(
+    crearIniciarViaje({ repositorioViajes, unidadDeTrabajo, reloj }),
+    avisarCambio,
+  );
+  const cancelarViaje = conEventos(
+    crearCancelarViaje({
+      repositorioViajes,
+      repositorioChoferes,
+      repositorioOfertas,
+      unidadDeTrabajo,
+      reloj,
+    }),
+    avisarCambio,
+  );
+  const finalizarViaje = conEventos(
+    crearFinalizarViaje({
+      repositorioViajes,
+      repositorioChoferes,
+      repositorioCobros,
+      repositorioClavesIdempotencia,
+      simuladorDeCobro,
+      unidadDeTrabajo,
+      reloj,
+      generadorIds,
+      ttlIdempotenciaMs: entorno.IDEMPOTENCIA_TTL_MS,
+    }),
+    // Un reintento con la misma clave no cambió nada: no se vuelve a avisar.
+    ({ viaje, cobro, reutilizada }) => {
+      if (reutilizada) return;
+      avisarCambio(viaje);
+      publicadorDeEventos.cobroRegistrado(viaje, cobro);
+    },
+  );
   const obtenerViaje = crearObtenerViaje({ repositorioViajes });
   const obtenerCobro = crearObtenerCobro({ repositorioViajes, repositorioCobros });
   const listarHistorial = crearListarHistorial({ repositorioViajes });
   const listarViajesActivos = crearListarViajesActivos({ repositorioViajes });
+  const obtenerUbicacionDelViaje = crearObtenerUbicacionDelViaje({
+    repositorioViajes,
+    repositorioUbicaciones,
+  });
+  const obtenerRecorridoDelViaje = crearObtenerRecorridoDelViaje({
+    repositorioViajes,
+    repositorioRecorridos,
+  });
   const listarViajesFinalizadosPorZona = crearListarViajesFinalizadosPorZona({
     repositorioZonas,
     repositorioViajes,
@@ -376,29 +435,46 @@ export function composeApplication(entorno) {
     radioBusquedaM: entorno.BUSQUEDA_RADIO_M,
   });
 
-  const aceptarOferta = crearAceptarOferta({
-    repositorioViajes,
-    repositorioOfertas,
-    repositorioChoferes,
-    repositorioUbicaciones,
-    unidadDeTrabajo,
-    reloj,
-    motorOfertas,
-    vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
-  });
-  const rechazarOferta = crearRechazarOferta({
-    repositorioViajes,
-    repositorioOfertas,
-    unidadDeTrabajo,
-    reloj,
-    motorOfertas,
-  });
+  const aceptarOferta = conEventos(
+    crearAceptarOferta({
+      repositorioViajes,
+      repositorioOfertas,
+      repositorioChoferes,
+      repositorioUbicaciones,
+      unidadDeTrabajo,
+      reloj,
+      motorOfertas,
+      vigenciaUbicacionMs: entorno.UBICACION_VIGENCIA_MS,
+    }),
+    ({ viaje }) => avisarCambio(viaje),
+  );
+  // Si al rechazar no quedan candidatos, el viaje se cierra: se avisa. Si hay
+  // otro candidato, su oferta la anuncia el próximo barrido.
+  const rechazarOferta = conEventos(
+    crearRechazarOferta({
+      repositorioViajes,
+      repositorioOfertas,
+      unidadDeTrabajo,
+      reloj,
+      motorOfertas,
+    }),
+    ({ viaje }) => publicadorDeEventos.avanceDeBusqueda({ viaje, oferta: null }, vistaOferta),
+  );
   const listarOfertas = crearListarOfertas({
     repositorioOfertas,
     repositorioViajes,
     reloj,
   });
-  const barridoOfertas = crearBarridoOfertas({ motorOfertas });
+  const barridoOfertas = conEventos(crearBarridoOfertas({ motorOfertas }), (resultados) => {
+    for (const avance of resultados ?? []) {
+      publicadorDeEventos.avanceDeBusqueda(avance, vistaOferta);
+    }
+  });
+  const obtenerEstadoActual = crearObtenerEstadoActual({
+    repositorioViajes,
+    obtenerUbicacionDelViaje,
+    listarOfertas,
+  });
 
   const medidorDeDemanda = new MedidorDeDemanda({
     repositorioViajes,
@@ -495,6 +571,15 @@ export function composeApplication(entorno) {
     repositorioChoferes,
     repositorioUbicaciones,
     reloj,
+    repositorioViajes,
+    repositorioRecorridos,
+    distanciaMinimaM: entorno.RECORRIDO_DISTANCIA_MINIMA_M,
+    publicadorDeEventos,
+  });
+  const purgarRecorridos = crearPurgarRecorridos({
+    repositorioRecorridos,
+    reloj,
+    retencionDias: entorno.RECORRIDO_RETENCION_DIAS,
   });
   const obtenerVehiculo = crearObtenerVehiculo({ repositorioVehiculos });
   const guardarVehiculo = crearGuardarVehiculo({
@@ -516,6 +601,7 @@ export function composeApplication(entorno) {
       cobros: () => repositorioCobros.verificarDisponibilidad(),
       vehiculos: () => repositorioVehiculos.verificarDisponibilidad(),
       ubicaciones: () => repositorioUbicaciones.verificarDisponibilidad(),
+      recorridos: () => repositorioRecorridos.verificarDisponibilidad(),
       zonas: () => repositorioZonas.verificarDisponibilidad(),
       tarifas: () => repositorioTarifas.verificarDisponibilidad(),
       reglas: () => repositorioReglas.verificarDisponibilidad(),
@@ -552,6 +638,8 @@ export function composeApplication(entorno) {
       listarViajesDisponibles,
       listarHistorial,
       listarViajesActivos,
+      obtenerUbicacionDelViaje,
+      obtenerRecorridoDelViaje,
     },
     ofertas: {
       listarOfertas,
@@ -574,6 +662,7 @@ export function composeApplication(entorno) {
     },
     simulaciones: { simularReglaMultiplicador },
     monitorDeProceso,
+    eventos: { canalDeEventos, obtenerEstadoActual },
     configuracion: {
       crearZona,
       actualizarZona,
@@ -614,6 +703,8 @@ export function composeApplication(entorno) {
 
   let temporizadorBarrido = null;
 
+  let temporizadorRetencion = null;
+
   function iniciarBarridoOfertas() {
     if (temporizadorBarrido !== null) return;
 
@@ -623,19 +714,37 @@ export function composeApplication(entorno) {
       });
     }, entorno.OFERTA_BARRIDO_MS);
 
-    // No debe mantener vivo el proceso por sí solo.
+    // RF-20: retención del recorrido histórico (ADR-0009).
+    temporizadorRetencion = setInterval(() => {
+      purgarRecorridos()
+        .then((borrados) => {
+          if (borrados > 0) logger.info({ borrados }, 'Recorridos vencidos borrados');
+        })
+        .catch((error) => logger.error({ err: error }, 'Falló la retención de recorridos'));
+    }, entorno.RECORRIDO_BARRIDO_MS);
+
+    // No deben mantener vivo el proceso por sí solos.
     temporizadorBarrido.unref?.();
+    temporizadorRetencion.unref?.();
   }
 
   function detenerBarridoOfertas() {
     if (temporizadorBarrido === null) return;
 
     clearInterval(temporizadorBarrido);
+    clearInterval(temporizadorRetencion);
     temporizadorBarrido = null;
+    temporizadorRetencion = null;
+  }
+
+  /** Corta los streams SSE: se llama ANTES de cerrar el servidor HTTP. */
+  function cerrarConexionesEnVivo() {
+    canalDeEventos.cerrarTodas();
   }
 
   async function shutdown() {
     detenerBarridoOfertas();
+    cerrarConexionesEnVivo();
     monitorDeProceso.detener();
     await baseDeDatos.cerrar();
   }
@@ -655,6 +764,8 @@ export function composeApplication(entorno) {
     repositorioCobros,
     repositorioVehiculos,
     repositorioUbicaciones,
+    repositorioRecorridos,
+    purgarRecorridos,
     repositorioZonas,
     repositorioTarifas,
     repositorioReglas,
@@ -665,6 +776,8 @@ export function composeApplication(entorno) {
     barridoOfertas,
     iniciarBarridoOfertas,
     detenerBarridoOfertas,
+    canalDeEventos,
+    cerrarConexionesEnVivo,
     simuladorDeCobro,
     servicioDeReportes,
     unidadDeTrabajo,

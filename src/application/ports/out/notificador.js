@@ -1,11 +1,17 @@
 /**
- * Puerto de salida: Notificador.
+ * Puerto de salida: Notificador (RF-11).
  *
  * Contrato:
- *   publicar(evento): Promise<void>
+ *   publicar({ tipo, destinatarios, datos }): void
  *
- * Entrega cambios de estado en tiempo real (RF-11). El adaptador concreto
- * decide el transporte (SSE, WebSocket, etc.) y no debe bloquear el caso de uso
- * si la entrega falla.
+ * `destinatarios` son ids de usuario: el evento llega solo a ellos. Quién
+ * recibe qué lo decide la capa de aplicación (`application/services/
+ * eventos-de-viaje.js`) con las mismas reglas por recurso que la API HTTP.
+ *
+ * Se publica **después** de confirmar la transacción, nunca con filas
+ * bloqueadas (ADR-0004). El adaptador no debe lanzar ni bloquear: si una
+ * entrega falla, el caso de uso igual terminó bien.
+ *
+ * Adaptador (ADR-0009): src/infrastructure/realtime/canal-sse.js
  */
 export {};

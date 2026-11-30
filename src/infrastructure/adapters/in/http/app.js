@@ -21,6 +21,7 @@ import { createOfertasRouter } from './routes/ofertas.routes.js';
 import { createReportesRouter } from './routes/reportes.routes.js';
 import { createSimulacionesRouter } from './routes/simulaciones.routes.js';
 import { createMetricasRouter } from './routes/metricas.routes.js';
+import { createEventosRouter } from './routes/eventos.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
 
@@ -45,6 +46,7 @@ export function createHttpApp({
   reportes,
   simulaciones,
   monitorDeProceso,
+  eventos,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -219,6 +221,18 @@ export function createHttpApp({
           ...simulaciones,
           autenticacionRequerida,
           limitadorViajes,
+        }),
+      );
+    }
+
+    // RF-11: canal de tiempo real (SSE, ADR-0009).
+    if (eventos) {
+      app.use(
+        '/eventos',
+        createEventosRouter({
+          canalDeEventos: eventos.canalDeEventos,
+          obtenerEstadoActual: eventos.obtenerEstadoActual,
+          autenticacionRequerida,
         }),
       );
     }

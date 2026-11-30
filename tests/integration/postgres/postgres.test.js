@@ -178,6 +178,7 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
         'cobros_simulados',
         'cotizaciones',
         'ofertas',
+        'puntos_recorrido',
         'reglas_multiplicador',
         'tarifas',
         'ubicaciones_vigentes',
