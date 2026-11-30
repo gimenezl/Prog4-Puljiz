@@ -17,6 +17,7 @@ import { createCotizacionesRouter } from './routes/cotizaciones.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createOfertasRouter } from './routes/ofertas.routes.js';
 import { createSimulacionesRouter } from './routes/simulaciones.routes.js';
+import { createMetricasRouter } from './routes/metricas.routes.js';
 import { createUsuariosRouter } from './routes/usuarios.routes.js';
 import { createViajesRouter } from './routes/viajes.routes.js';
 
@@ -38,6 +39,7 @@ export function createHttpApp({
   cotizaciones,
   configuracion,
   simulaciones,
+  monitorDeProceso,
   corsOrigin = '*',
   bodyLimit = '100kb',
   rateLimit: opcionesRateLimit = {},
@@ -182,6 +184,13 @@ export function createHttpApp({
           autenticacionRequerida,
           limitadorViajes,
         }),
+      );
+    }
+
+    if (monitorDeProceso) {
+      app.use(
+        '/admin/metricas',
+        createMetricasRouter({ monitorDeProceso, autenticacionRequerida }),
       );
     }
   }

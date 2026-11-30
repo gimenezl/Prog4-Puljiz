@@ -42,6 +42,7 @@ import { EjecutorEnWorker } from './infrastructure/adapters/out/simulacion/ejecu
 import { InMemoryFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/in-memory-fuente-de-simulacion.js';
 import { PostgresFuenteDeSimulacion } from './infrastructure/adapters/out/simulacion/postgres-fuente-de-simulacion.js';
 import { crearSimularReglaMultiplicador } from './application/use-cases/simulaciones/simular-regla-multiplicador.js';
+import { MonitorDeProceso } from './infrastructure/observability/monitor-de-proceso.js';
 import { BcryptPasswordHasher } from './infrastructure/adapters/out/security/bcrypt-password-hasher.js';
 import { InMemoryPasswordHasher } from './infrastructure/adapters/out/security/in-memory-password-hasher.js';
 import { InMemoryTokenService } from './infrastructure/adapters/out/security/in-memory-token-service.js';
@@ -480,6 +481,8 @@ export function composeApplication(entorno) {
     generadorIds,
   });
 
+  const monitorDeProceso = new MonitorDeProceso();
+
   const readinessCheck = createReadinessCheck({
     checks: {
       baseDeDatos: () => baseDeDatos.verificarConexion(),
@@ -547,6 +550,7 @@ export function composeApplication(entorno) {
       listarCotizaciones,
     },
     simulaciones: { simularReglaMultiplicador },
+    monitorDeProceso,
     configuracion: {
       crearZona,
       actualizarZona,
@@ -604,6 +608,7 @@ export function composeApplication(entorno) {
 
   async function shutdown() {
     detenerBarridoOfertas();
+    monitorDeProceso.detener();
     await baseDeDatos.cerrar();
   }
 

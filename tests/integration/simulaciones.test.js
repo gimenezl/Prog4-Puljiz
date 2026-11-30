@@ -253,3 +253,25 @@ test('solo el administrador simula y los datos inválidos dan 400', async (t) =>
     assert.equal(respuesta.cuerpo.error.codigo, 'DATOS_INVALIDOS', nombre);
   }
 });
+
+test('GET /admin/metricas expone el event loop y la memoria; solo para el administrador', async (t) => {
+  const app = await crearAplicacion(t);
+  const admin = await app.cuenta(ROLES.ADMINISTRADOR);
+  const url = `${app.urlBase}/admin/metricas`;
+
+  const lectura = await llamar(url, { token: admin });
+  assert.equal(lectura.status, 200);
+  const { eventLoop, memoria } = lectura.cuerpo.metricas;
+  for (const valor of [eventLoop.p50Ms, eventLoop.p99Ms, eventLoop.maxMs, memoria.rssMiB]) {
+    assert.equal(typeof valor, 'number');
+  }
+
+  const reinicio = await llamar(`${url}/reiniciar`, { method: 'POST', token: admin });
+  assert.equal(reinicio.status, 200);
+  assert.ok(new Date(reinicio.cuerpo.metricas.desde) >= new Date(lectura.cuerpo.metricas.desde));
+
+  for (const rol of [ROLES.PASAJERO, ROLES.CHOFER, ROLES.OPERADOR_SOPORTE]) {
+    assert.equal((await llamar(url, { token: await app.cuenta(rol) })).status, 403, rol);
+  }
+  assert.equal((await llamar(url)).status, 401);
+});
