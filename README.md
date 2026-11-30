@@ -90,7 +90,8 @@ en curso y cierra la pool de PostgreSQL. Si el cierre supera
 - `docs/auditoria-dependencias.md`: resultados y justificación de la auditoría.
 - `docs/guia-de-prueba-y-rutas.md`: recorrido manual con `curl`.
 - `docs/prueba-manual-requerimientos.md`: verificación manual paso a paso de
-  cobros idempotentes, autorización, rate limits, hardening y ciclo de vida.
+  cobros idempotentes, **tarifa final sobre recorrido real (RF-12)**, autorización,
+  rate limits, hardening y ciclo de vida.
 - `docs/verificacion-local-automatica.md`: verificador automático por HTTP
   (`pnpm verificar`), sus modos, reporte y diagnóstico.
 
