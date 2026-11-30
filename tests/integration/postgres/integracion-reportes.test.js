@@ -110,13 +110,15 @@ describirPostgres('viajes finalizados por zona para el servicio de reportes (ADR
     const id = randomUUID();
     const cierre = new Date(cerradoEn);
     const inicio = new Date(cierre.getTime() - 840_000);
+    const finalizado = estado === 'FINALIZADO';
 
     await baseDeDatos.query(
       `INSERT INTO viajes (id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
          distancia_estimada_m, precio_fijado_centavos, cotizacion_id, multiplicador_fijado,
-         chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en)
+         chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en,
+         distancia_real_m, tiempo_real_s, tarifa_final_centavos)
        VALUES ($1, $2, -34.6037, -58.3816, -34.6083, -58.3712, 1200, 297500, $3, $4,
-         $5, $6, $7, $7, $8, $9)`,
+         $5, $6, $7, $7, $8, $9, $10, $11, $12)`,
       [
         id,
         ids.pasajero,
@@ -126,7 +128,10 @@ describirPostgres('viajes finalizados por zona para el servicio de reportes (ADR
         estado,
         new Date(inicio.getTime() - 300_000),
         inicio,
-        estado === 'FINALIZADO' ? cierre : null,
+        finalizado ? cierre : null,
+        finalizado ? 1200 : null,
+        finalizado ? 840 : null,
+        finalizado ? 297500 : null,
       ],
     );
 

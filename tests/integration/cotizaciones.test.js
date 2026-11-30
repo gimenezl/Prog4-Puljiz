@@ -5,6 +5,7 @@ import { composeApplication } from '../../src/composition-root.js';
 import { ROLES, Usuario } from '../../src/domain/entities/usuario.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { detenerServidor, iniciarServidor } from '../helpers/http-server.js';
+import { datosDeVehiculoDePrueba } from '../helpers/vehiculos-kit.js';
 
 const ADMIN_ID = '22222222-2222-4222-8222-222222222222';
 const ORIGEN = { lat: -34.6037, lng: -58.3816 };
@@ -259,4 +260,103 @@ test('la API rechaza accesos y datos inválidos', async (t) => {
     },
   );
   assert.equal(inexistente.respuesta.status, 404);
+});
+
+test('RF-12: finalizar cobra la tarifa final calculada sobre el recorrido real', async (t) => {
+  const app = await crearAplicacion(t);
+  const { urlBase } = app;
+  const tokenAdmin = await crearAdmin(app, urlBase);
+  const configuracion = await publicarConfiguracion(urlBase, tokenAdmin);
+  const tokenPasajero = await crearPasajero(urlBase, 'pasajero@tarifa-final.test');
+
+  const emailChofer = 'chofer@tarifa-final.test';
+  await llamar(`${urlBase}/auth/registro`, {
+    method: 'POST',
+    body: { email: emailChofer, nombre: 'Chofer', contrasena: 'Segura123', rol: ROLES.CHOFER },
+  });
+  const sesionChofer = await llamar(`${urlBase}/auth/login`, {
+    method: 'POST',
+    body: { email: emailChofer, contrasena: 'Segura123' },
+  });
+  assert.equal(sesionChofer.respuesta.status, 200);
+  const tokenChofer = sesionChofer.cuerpo.token;
+
+  for (const [method, ruta, token, body] of [
+    ['PUT', '/choferes/yo/vehiculo', tokenChofer, datosDeVehiculoDePrueba()],
+    [
+      'PATCH',
+      `/choferes/${sesionChofer.cuerpo.usuario.id}/habilitacion`,
+      tokenAdmin,
+      { habilitado: true },
+    ],
+    ['PATCH', '/choferes/yo', tokenChofer, { disponible: true }],
+    ['PUT', '/choferes/yo/ubicacion', tokenChofer, ORIGEN],
+  ]) {
+    const respuesta = await llamar(`${urlBase}${ruta}`, { method, token, body });
+    assert.ok(respuesta.respuesta.status < 300, `${method} ${ruta}`);
+  }
+
+  const cotizacion = await llamar(`${urlBase}/cotizaciones`, {
+    method: 'POST',
+    token: tokenPasajero,
+    body: { origen: ORIGEN, destino: DESTINO },
+  });
+  assert.equal(cotizacion.respuesta.status, 201);
+  assert.equal(cotizacion.cuerpo.cotizacion.zonaId, configuracion.zona.id);
+
+  const confirmacion = await llamar(
+    `${urlBase}/cotizaciones/${cotizacion.cuerpo.cotizacion.id}/confirmar`,
+    {
+      method: 'POST',
+      token: tokenPasajero,
+      headers: { 'idempotency-key': 'confirmar-tarifa-final' },
+      body: {},
+    },
+  );
+  assert.equal(confirmacion.respuesta.status, 201);
+  const viaje = confirmacion.cuerpo.viaje;
+
+  const aceptado = await llamar(`${urlBase}/viajes/${viaje.id}/aceptar`, {
+    method: 'POST',
+    token: tokenChofer,
+  });
+  assert.equal(aceptado.respuesta.status, 200);
+  assert.equal(
+    (
+      await llamar(`${urlBase}/viajes/${viaje.id}/en-camino`, {
+        method: 'POST',
+        token: tokenChofer,
+      })
+    ).respuesta.status,
+    200,
+  );
+  assert.equal(
+    (await llamar(`${urlBase}/viajes/${viaje.id}/iniciar`, { method: 'POST', token: tokenChofer }))
+      .respuesta.status,
+    200,
+  );
+
+  // Recorrido EN_CURSO: 0 y 500 m. El estimado del viaje es mayor, así que la
+  // tarifa final calculada queda por debajo del precio que vio el pasajero.
+  for (const punto of [ORIGEN, { lat: ORIGEN.lat + 500 / 111_195, lng: ORIGEN.lng }]) {
+    const respuesta = await llamar(`${urlBase}/choferes/yo/ubicacion`, {
+      method: 'PUT',
+      token: tokenChofer,
+      body: punto,
+    });
+    assert.equal(respuesta.respuesta.status, 200);
+  }
+
+  const finalizacion = await llamar(`${urlBase}/viajes/${viaje.id}/finalizar`, {
+    method: 'POST',
+    token: tokenChofer,
+    headers: { 'idempotency-key': 'finalizar-tarifa-final' },
+  });
+
+  assert.equal(finalizacion.respuesta.status, 200);
+  assert.equal(finalizacion.cuerpo.viaje.distanciaRealM, 500);
+  assert.equal(finalizacion.cuerpo.viaje.tiempoRealS, 0);
+  assert.equal(finalizacion.cuerpo.viaje.tarifaFinalCentavos, 125000);
+  assert.ok(finalizacion.cuerpo.cobro.montoCentavos < viaje.precioFijadoCentavos);
+  assert.equal(finalizacion.cuerpo.cobro.montoCentavos, 125000);
 });

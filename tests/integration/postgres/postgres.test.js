@@ -551,7 +551,11 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
     });
 
     await kit.baseDeDatos.query(
-      `UPDATE viajes SET estado = 'FINALIZADO', cerrado_en = NOW() WHERE id = $1`,
+      `UPDATE viajes
+          SET estado = 'FINALIZADO', cerrado_en = NOW(),
+              distancia_real_m = distancia_estimada_m, tiempo_real_s = 0,
+              tarifa_final_centavos = precio_fijado_centavos
+        WHERE id = $1`,
       [enCurso],
     );
 
@@ -870,6 +874,69 @@ describirPostgres('PostgreSQL real con compose.test.yaml', () => {
         ),
       (error) => error.code === '23505',
     );
+  });
+
+  test('RF-12: finalizar con cotización cobra y persiste la tarifa final sobre el recorrido real', async () => {
+    const alNorte = (metros) => ({ lat: ORIGEN.lat + metros / 111_195, lng: ORIGEN.lng });
+    const { viaje, chofer, cotizacion } = await kit.crearViajeEnCursoConCotizacion({
+      precioFijadoCentavos: 500000,
+      distanciaEstimadaM: 3000,
+      tarifa: { porMinutoCentavos: 0 },
+      puntos: [alNorte(0), alNorte(2000)],
+    });
+
+    const resultado = await kit.finalizarViaje({
+      viajeId: viaje.id,
+      choferId: chofer.usuario.id,
+      claveIdempotencia: 'rf12-postgres',
+    });
+
+    // base 100000 + 50000 * 2 km = 200000, * 1.25 = 250000.
+    assert.equal(resultado.viaje.distanciaRealM, 2000);
+    assert.ok(resultado.viaje.tiempoRealS >= 600);
+    assert.equal(resultado.viaje.tarifaFinalCentavos, 250000);
+    assert.equal(resultado.cobro.montoCentavos, 250000);
+
+    const fila = await kit.baseDeDatos.query(
+      `SELECT distancia_real_m, tiempo_real_s, tarifa_final_centavos
+         FROM viajes
+        WHERE id = $1`,
+      [viaje.id],
+    );
+    assert.deepEqual(fila.rows[0], {
+      distancia_real_m: 2000,
+      tiempo_real_s: resultado.viaje.tiempoRealS,
+      tarifa_final_centavos: 250000,
+    });
+
+    const cobro = await kit.baseDeDatos.query(
+      'SELECT monto_centavos FROM cobros_simulados WHERE viaje_id = $1',
+      [viaje.id],
+    );
+    assert.equal(cobro.rows[0].monto_centavos, 250000);
+
+    // La cotización es una foto: la finalización no la modifica.
+    const guardada = await kit.repositorioCotizaciones.buscarPorId(cotizacion.id);
+    assert.equal(guardada.precioCentavos, 500000);
+  });
+
+  test('RF-12: un recorrido más caro se cobra con el tope del precio fijado', async () => {
+    const alNorte = (metros) => ({ lat: ORIGEN.lat + metros / 111_195, lng: ORIGEN.lng });
+    const { viaje, chofer } = await kit.crearViajeEnCursoConCotizacion({
+      precioFijadoCentavos: 200000,
+      distanciaEstimadaM: 3000,
+      puntos: [alNorte(0), alNorte(500)],
+    });
+
+    const resultado = await kit.finalizarViaje({
+      viajeId: viaje.id,
+      choferId: chofer.usuario.id,
+      claveIdempotencia: 'rf12-postgres-tope',
+    });
+
+    assert.equal(resultado.viaje.distanciaRealM, 500);
+    assert.equal(resultado.viaje.tarifaFinalCentavos, 200000);
+    assert.equal(resultado.cobro.montoCentavos, 200000);
   });
 
   test('8 finalizaciones concurrentes con la misma clave generan un solo cobro', async () => {

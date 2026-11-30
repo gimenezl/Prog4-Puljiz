@@ -49,6 +49,9 @@ function crearViajeEnEstado(estado, sobrescrituras = {}) {
         ? FECHA_CIERRE
         : null,
     cerradoEn: cancelado || estado === ESTADOS_VIAJE.FINALIZADO ? FECHA_CIERRE : null,
+    distanciaRealM: estado === ESTADOS_VIAJE.FINALIZADO ? 1200 : null,
+    tiempoRealS: estado === ESTADOS_VIAJE.FINALIZADO ? 300 : null,
+    tarifaFinalCentavos: estado === ESTADOS_VIAJE.FINALIZADO ? 160000 : null,
     canceladoPorId: cancelado ? CHOFER_ID : null,
     motivoCancelacion: cancelado ? 'Motivo de prueba' : null,
     ...sobrescrituras,
@@ -161,6 +164,64 @@ test('el chofer asignado marca en camino, inicia y finaliza el viaje', () => {
   assert.equal(finalizado.iniciadoEn.toISOString(), '2026-01-01T00:02:00.000Z');
   assert.equal(finalizado.cerradoEn.toISOString(), '2026-01-01T00:10:00.000Z');
   assert.equal(finalizado.esTerminal(), true);
+  // Compatibilidad legacy: sin contexto se conservan estimación y precio fijado.
+  assert.equal(finalizado.distanciaRealM, iniciado.distanciaEstimadaM);
+  assert.equal(finalizado.tiempoRealS, 480);
+  assert.equal(finalizado.tarifaFinalCentavos, iniciado.precioFijadoCentavos);
+});
+
+test('finalizar guarda la distancia, el tiempo y la tarifa final calculados por el servidor', () => {
+  const iniciado = crearViaje()
+    .asignar(CHOFER_ID, new Date('2026-01-01T00:01:00.000Z'))
+    .marcarEnCamino()
+    .iniciar(new Date('2026-01-01T00:02:00.000Z'));
+
+  const finalizado = iniciado.finalizar(new Date('2026-01-01T00:10:00.000Z'), {
+    distanciaRealM: 1300,
+    tiempoRealS: 480,
+    tarifaFinalCentavos: 210000,
+  });
+
+  assert.equal(finalizado.distanciaRealM, 1300);
+  assert.equal(finalizado.tiempoRealS, 480);
+  assert.equal(finalizado.tarifaFinalCentavos, 210000);
+
+  const vista = finalizado.aVistaPublica();
+  assert.equal(vista.distanciaRealM, 1300);
+  assert.equal(vista.tiempoRealS, 480);
+  assert.equal(vista.tarifaFinalCentavos, 210000);
+});
+
+test('un viaje FINALIZADO construido desde cero exige distancia, tiempo y tarifa final', () => {
+  const base = {
+    id: '00000000-0000-4000-8000-000000000001',
+    pasajeroId: '00000000-0000-4000-8000-000000000002',
+    origen: ORIGEN,
+    destino: DESTINO,
+    distanciaEstimadaM: 1200,
+    precioFijadoCentavos: 160000,
+    choferId: CHOFER_ID,
+    estado: ESTADOS_VIAJE.FINALIZADO,
+    solicitadoEn: new Date('2026-01-01T00:00:00.000Z'),
+    asignadoEn: new Date('2026-01-01T00:01:00.000Z'),
+    iniciadoEn: new Date('2026-01-01T00:02:00.000Z'),
+    cerradoEn: new Date('2026-01-01T00:10:00.000Z'),
+  };
+
+  for (const faltante of ['distanciaRealM', 'tiempoRealS', 'tarifaFinalCentavos']) {
+    const datos = {
+      distanciaRealM: 1200,
+      tiempoRealS: 480,
+      tarifaFinalCentavos: 160000,
+    };
+    delete datos[faltante];
+
+    assert.throws(
+      () => new Viaje({ ...base, ...datos }),
+      (error) => error.codigo === 'DATOS_INVALIDOS',
+      faltante,
+    );
+  }
 });
 
 test('el pasajero puede cancelar con el chofer en camino', () => {

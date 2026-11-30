@@ -107,10 +107,14 @@ hay un apagado ordenado con `SIGTERM` que espera los pedidos en curso.
 - La ofertas que vencen o se anulan todavía no tienen evento propio: el chofer se entera
   por `estado.actual` o por `GET /ofertas`. Si al rechazar hay otro candidato, su oferta
   se anuncia en el próximo barrido (5 s).
+- **RF-12 usa este recorrido para la tarifa final** (ADR-0010): suma Haversine de los
+  puntos `EN_CURSO`; con menos de dos puntos usa `distanciaEstimadaM`. El umbral de 20 m
+  puede subestimar unos metros por curva, y se acepta a cambio de no guardar miles de
+  puntos por viaje.
 
 ## Condición de revisión
 
 - Si se despliega más de una instancia: mover el canal a un bus compartido.
 - Si aparece un frontend web: agregar el ticket de un solo uso para `EventSource`.
-- Si hace falta precisión de distancia real para la tarifa final (RF-12): revisar el
-  umbral de 20 m, que puede acortar unos metros por curva.
+- Si la tarifa final (RF-12) necesita más precisión que el recorrido filtrado a 20 m:
+  bajar el umbral o calcular la longitud con `ST_Length` sobre los puntos guardados.

@@ -187,7 +187,13 @@ test('RF-20: el recorrido se reconstruye con sus fases y sigue visible después 
     ],
   );
 
-  assert.equal((await transicion('finalizar', { 'idempotency-key': randomUUID() })).status, 200);
+  const finalizacion = await transicion('finalizar', { 'idempotency-key': randomUUID() });
+  assert.equal(finalizacion.status, 200);
+  assert.equal(finalizacion.cuerpo.viaje.distanciaRealM, 800);
+  assert.equal(
+    finalizacion.cuerpo.viaje.tarifaFinalCentavos,
+    finalizacion.cuerpo.cobro.montoCentavos,
+  );
 
   // Terminado: la ubicación en vivo ya no se ve, el recorrido sí.
   assert.equal(

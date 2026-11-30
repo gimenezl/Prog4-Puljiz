@@ -26,3 +26,32 @@ export function debeRegistrarPunto({ anterior, fase, punto, distanciaMinimaM }) 
   if (anterior.fase !== fase) return true;
   return anterior.punto.distanciaA(punto) >= distanciaMinimaM;
 }
+
+/**
+ * Distancia real recorrida con el pasajero arriba (RF-12).
+ *
+ * Suma las distancias Haversine entre puntos consecutivos de la fase
+ * `EN_CURSO`; los puntos de `ACERCAMIENTO` no se cobran. El recorrido guarda
+ * un punto cada `RECORRIDO_DISTANCIA_MINIMA_M`, así que la suma es una
+ * aproximación por debajo del recorrido real (ADR-0009).
+ *
+ * Si hay menos de dos puntos `EN_CURSO` no hay tramo que medir: se usa la
+ * distancia estimada de la cotización (Q9 de docs/modelo.md) para que un viaje
+ * sin reportes de ubicación no cobre solo la base.
+ */
+export function distanciaRecorridaM(puntos, { distanciaEstimadaM = null } = {}) {
+  const enCurso = (puntos ?? [])
+    .filter((punto) => punto.fase === FASES_RECORRIDO.EN_CURSO)
+    .sort((a, b) => a.secuencia - b.secuencia);
+
+  if (enCurso.length < 2) {
+    return distanciaEstimadaM ?? 0;
+  }
+
+  let total = 0;
+  for (let indice = 1; indice < enCurso.length; indice += 1) {
+    total += enCurso[indice - 1].punto.distanciaA(enCurso[indice].punto);
+  }
+
+  return Math.round(total);
+}

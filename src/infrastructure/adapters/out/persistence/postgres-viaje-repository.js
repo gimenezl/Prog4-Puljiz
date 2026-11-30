@@ -6,6 +6,7 @@ const CAMPOS = `
   id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
   distancia_estimada_m, precio_fijado_centavos, cotizacion_id, multiplicador_fijado,
   chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en,
+  distancia_real_m, tiempo_real_s, tarifa_final_centavos,
   cancelado_por_id, motivo_cancelacion
 `;
 
@@ -28,9 +29,11 @@ export class PostgresViajeRepository {
          id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
          distancia_estimada_m, precio_fijado_centavos, cotizacion_id,
          multiplicador_fijado, chofer_id, estado, solicitado_en, asignado_en,
-         iniciado_en, cerrado_en, cancelado_por_id, motivo_cancelacion
+         iniciado_en, cerrado_en, distancia_real_m, tiempo_real_s,
+         tarifa_final_centavos, cancelado_por_id, motivo_cancelacion
        ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+         $17, $18, $19, $20, $21
        )`,
       [
         viaje.id,
@@ -49,6 +52,9 @@ export class PostgresViajeRepository {
         viaje.asignadoEn,
         viaje.iniciadoEn,
         viaje.cerradoEn,
+        viaje.distanciaRealM,
+        viaje.tiempoRealS,
+        viaje.tarifaFinalCentavos,
         viaje.canceladoPorId,
         viaje.motivoCancelacion,
       ],
@@ -81,8 +87,11 @@ export class PostgresViajeRepository {
               asignado_en = $4,
               iniciado_en = $5,
               cerrado_en = $6,
-              cancelado_por_id = $7,
-              motivo_cancelacion = $8
+              distancia_real_m = $7,
+              tiempo_real_s = $8,
+              tarifa_final_centavos = $9,
+              cancelado_por_id = $10,
+              motivo_cancelacion = $11
         WHERE id = $1`,
       [
         viaje.id,
@@ -91,6 +100,9 @@ export class PostgresViajeRepository {
         viaje.asignadoEn,
         viaje.iniciadoEn,
         viaje.cerradoEn,
+        viaje.distanciaRealM,
+        viaje.tiempoRealS,
+        viaje.tarifaFinalCentavos,
         viaje.canceladoPorId,
         viaje.motivoCancelacion,
       ],
@@ -238,6 +250,9 @@ function mapearViaje(fila) {
     asignadoEn: fila.asignado_en,
     iniciadoEn: fila.iniciado_en,
     cerradoEn: fila.cerrado_en,
+    distanciaRealM: fila.distancia_real_m,
+    tiempoRealS: fila.tiempo_real_s,
+    tarifaFinalCentavos: fila.tarifa_final_centavos,
     canceladoPorId: fila.cancelado_por_id,
     motivoCancelacion: fila.motivo_cancelacion,
   });

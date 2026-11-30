@@ -1,6 +1,8 @@
 import { CobroSimulado } from '../../../domain/entities/cobro-simulado.js';
 import { ESTADOS_VIAJE } from '../../../domain/entities/viaje.js';
 import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
+import { distanciaRecorridaM } from '../../../domain/services/recorrido.js';
+import { calcularTarifaFinal } from '../../../domain/services/tarifa-final.js';
 import { huellaContenido } from '../../services/idempotencia.js';
 
 class ConflictoDeIdempotencia extends Error {}
@@ -21,7 +23,12 @@ function respuestaReutilizada(registro, huella) {
 }
 
 /**
- * Caso de uso: finalizar un viaje y ejecutar su cobro simulado.
+ * Caso de uso: finalizar un viaje y ejecutar su cobro simulado (RF-12, RF-13).
+ *
+ * La tarifa final se calcula en el servidor con la misma función de la
+ * estimación y las condiciones fijadas al confirmar: la tarifa de la
+ * cotización, el multiplicador del viaje y el tope del precio acordado. La
+ * demanda y las tarifas publicadas después no participan del cálculo.
  *
  * La finalización, la liberación del chofer, el cobro y la clave de
  * idempotencia se guardan en una sola operación atómica. El cobro tiene además
@@ -34,6 +41,9 @@ function respuestaReutilizada(registro, huella) {
 export function crearFinalizarViaje({
   repositorioViajes,
   repositorioChoferes,
+  repositorioCotizaciones,
+  repositorioTarifas,
+  repositorioRecorridos,
   repositorioCobros,
   repositorioClavesIdempotencia,
   simuladorDeCobro,
@@ -93,11 +103,54 @@ export function crearFinalizarViaje({
           );
         }
 
-        const finalizado = viaje.finalizar(ahora);
+        const puntos = await repositorioRecorridos.listarPorViaje(viaje.id, tx);
+        const distanciaRealM = distanciaRecorridaM(puntos, {
+          distanciaEstimadaM: viaje.distanciaEstimadaM,
+        });
+        const tiempoRealS = Math.max(
+          0,
+          Math.round((ahora.getTime() - viaje.iniciadoEn.getTime()) / 1000),
+        );
+
+        let tarifaFinalCentavos;
+
+        if (viaje.cotizacionId === null) {
+          // Compatibilidad con los viajes de POST /viajes (D1): sin cotización
+          // no hay tarifa que reconstruir y se mantiene el precio fijado.
+          tarifaFinalCentavos = viaje.precioFijadoCentavos;
+        } else {
+          const cotizacion = await repositorioCotizaciones.buscarPorId(viaje.cotizacionId, tx);
+
+          if (!cotizacion) {
+            throw new ErrorDeDominio('NO_ENCONTRADO', 'La cotización del viaje no existe.');
+          }
+
+          const tarifa = await repositorioTarifas.buscarPorId(cotizacion.tarifaId, tx);
+
+          if (!tarifa) {
+            throw new ErrorDeDominio('NO_ENCONTRADO', 'La tarifa de la cotización no existe.');
+          }
+
+          // RF-12: misma función de la estimación, tarifa y multiplicador
+          // fijados al confirmar, con tope en lo que vio el pasajero.
+          tarifaFinalCentavos = calcularTarifaFinal({
+            tarifa,
+            distanciaRealM,
+            tiempoRealS,
+            multiplicadorFijado: viaje.multiplicadorFijado,
+            precioFijadoCentavos: viaje.precioFijadoCentavos,
+          });
+        }
+
+        const finalizado = viaje.finalizar(ahora, {
+          distanciaRealM,
+          tiempoRealS,
+          tarifaFinalCentavos,
+        });
         const pendiente = new CobroSimulado({
           id: generadorIds.generar(),
           viajeId: viaje.id,
-          montoCentavos: finalizado.precioFijadoCentavos,
+          montoCentavos: finalizado.tarifaFinalCentavos,
           creadoEn: ahora,
         });
 

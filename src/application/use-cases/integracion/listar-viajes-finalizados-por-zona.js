@@ -8,8 +8,8 @@ import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
  * nombres, emails ni coordenadas. Solo lo que Python necesita para calcular
  * los indicadores.
  *
- * Mientras no exista la tarifa final (RF-12), `tarifaFinalCentavos` es el
- * precio fijado al confirmar, que es lo que hoy se cobra al finalizar.
+ * `tarifaFinalCentavos` es la tarifa calculada y persistida al finalizar
+ * (RF-12); en viajes legacy sin ese atributo se usa el precio fijado.
  */
 export function crearListarViajesFinalizadosPorZona({
   repositorioZonas,
@@ -50,7 +50,7 @@ function aProyeccionDeReporte(viaje) {
     id: viaje.id,
     finalizadoEn: viaje.cerradoEn,
     duracionS: Math.round((viaje.cerradoEn.getTime() - viaje.iniciadoEn.getTime()) / 1000),
-    tarifaFinalCentavos: viaje.precioFijadoCentavos,
+    tarifaFinalCentavos: viaje.tarifaFinalCentavos ?? viaje.precioFijadoCentavos,
     multiplicador: viaje.multiplicadorFijado,
   };
 }

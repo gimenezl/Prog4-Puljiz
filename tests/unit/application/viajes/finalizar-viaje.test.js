@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { CobroSimulado } from '../../../../src/domain/entities/cobro-simulado.js';
-import { crearKitViajes } from '../../../helpers/viajes-kit.js';
+import { crearKitViajes, ORIGEN } from '../../../helpers/viajes-kit.js';
+
+/** Punto `metros` al norte del origen (1° de latitud ≈ 111 195 m). */
+function alNorte(metros) {
+  return { lat: ORIGEN.lat + metros / 111_195, lng: ORIGEN.lng };
+}
 
 test('finalizar un viaje en curso lo cierra, libera al chofer y registra un único cobro', async () => {
   const kit = crearKitViajes();
@@ -24,6 +29,9 @@ test('finalizar un viaje en curso lo cierra, libera al chofer y registra un úni
   const guardado = await kit.repositorioViajes.buscarPorId(viaje.id);
   assert.equal(guardado.estado, 'FINALIZADO');
   assert.equal(guardado.cerradoEn instanceof Date, true);
+  assert.equal(guardado.distanciaRealM, viaje.distanciaEstimadaM);
+  assert.equal(guardado.tiempoRealS, 0);
+  assert.equal(guardado.tarifaFinalCentavos, viaje.precioFijadoCentavos);
 
   const liberado = await kit.repositorioChoferes.buscarPorUsuarioId(chofer.usuarioId);
   assert.equal(liberado.viajeActivoId, null);
@@ -38,6 +46,114 @@ test('finalizar un viaje en curso lo cierra, libera al chofer y registra un úni
     'finalizar-1',
   );
   assert.equal(clave.respuesta.cobro.id, resultado.cobro.id);
+});
+
+test('con cotización cobra la tarifa final calculada sobre el recorrido y el tiempo reales', async () => {
+  const kit = crearKitViajes();
+  const { viaje, chofer } = await kit.crearViajeEnCursoConCotizacion({
+    distanciaEstimadaM: 3000,
+    precioFijadoCentavos: 500000,
+    multiplicador: '1.2500',
+    puntos: [alNorte(0), alNorte(1000)],
+  });
+
+  const resultado = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'tarifa-final',
+  });
+
+  // (100000 + 50000 * 1 km + 10000 * 10 min) * 1.25 = 312500
+  assert.equal(resultado.viaje.distanciaRealM, 1000);
+  assert.equal(resultado.viaje.tiempoRealS, 600);
+  assert.equal(resultado.viaje.tarifaFinalCentavos, 312500);
+  assert.equal(resultado.cobro.montoCentavos, 312500);
+
+  const guardado = await kit.repositorioViajes.buscarPorId(viaje.id);
+  assert.equal(guardado.distanciaRealM, 1000);
+  assert.equal(guardado.tiempoRealS, 600);
+  assert.equal(guardado.tarifaFinalCentavos, 312500);
+});
+
+test('un recorrido real más caro se cobra con el tope del precio fijado', async () => {
+  const kit = crearKitViajes();
+  const { viaje, chofer } = await kit.crearViajeEnCursoConCotizacion({
+    distanciaEstimadaM: 3000,
+    precioFijadoCentavos: 500000,
+    multiplicador: '1.2500',
+    puntos: [alNorte(0), alNorte(10000)],
+  });
+
+  const resultado = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'tope',
+  });
+
+  assert.equal(resultado.viaje.distanciaRealM, 10000);
+  assert.equal(resultado.viaje.tarifaFinalCentavos, 500000);
+  assert.equal(resultado.cobro.montoCentavos, 500000);
+});
+
+test('sin puntos EN_CURSO usa la distancia estimada y deja el cálculo en el servidor', async () => {
+  const kit = crearKitViajes();
+  const { viaje, chofer } = await kit.crearViajeEnCursoConCotizacion({
+    distanciaEstimadaM: 2000,
+    precioFijadoCentavos: 500000,
+    multiplicador: '1.2500',
+  });
+
+  const resultado = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'fallback',
+  });
+
+  // (100000 + 50000 * 2 km + 10000 * 10 min) * 1.25 = 375000
+  assert.equal(resultado.viaje.distanciaRealM, 2000);
+  assert.equal(resultado.viaje.tarifaFinalCentavos, 375000);
+  assert.equal(resultado.cobro.montoCentavos, 375000);
+});
+
+test('un viaje legacy sin cotización conserva el precio fijado y también persiste los reales', async () => {
+  const kit = crearKitViajes();
+  const { viaje, chofer } = await kit.crearViajeEnCurso();
+
+  const resultado = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'legacy',
+  });
+
+  assert.equal(resultado.viaje.distanciaRealM, viaje.distanciaEstimadaM);
+  assert.equal(resultado.viaje.tarifaFinalCentavos, viaje.precioFijadoCentavos);
+  assert.equal(resultado.cobro.montoCentavos, viaje.precioFijadoCentavos);
+});
+
+test('reintentar la finalización con cotización devuelve el mismo monto sin recalcular', async () => {
+  const kit = crearKitViajes();
+  const { viaje, chofer } = await kit.crearViajeEnCursoConCotizacion({
+    distanciaEstimadaM: 3000,
+    precioFijadoCentavos: 500000,
+    multiplicador: '1.2500',
+    puntos: [alNorte(0), alNorte(1000)],
+  });
+
+  const primero = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'reintento-cotizacion',
+  });
+  const segundo = await kit.finalizarViaje({
+    viajeId: viaje.id,
+    choferId: chofer.usuarioId,
+    claveIdempotencia: 'reintento-cotizacion',
+  });
+
+  assert.equal(segundo.reutilizada, true);
+  assert.equal(segundo.cobro.id, primero.cobro.id);
+  assert.equal(segundo.cobro.montoCentavos, 312500);
+  assert.equal(kit.simuladorDeCobro.cantidadLlamadas, 1);
 });
 
 test('reintentar con la misma clave y el mismo viaje devuelve la respuesta original sin cobrar otra vez', async () => {

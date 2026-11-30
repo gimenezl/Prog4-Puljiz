@@ -38,6 +38,9 @@ function viajeEn(estado, cerradoEn = null) {
       ? new Date(AHORA.getTime() - 400_000)
       : null,
     cerradoEn,
+    distanciaRealM: estado === ESTADOS_VIAJE.FINALIZADO ? 3000 : null,
+    tiempoRealS: estado === ESTADOS_VIAJE.FINALIZADO ? 400 : null,
+    tarifaFinalCentavos: estado === ESTADOS_VIAJE.FINALIZADO ? 250000 : null,
   });
 }
 

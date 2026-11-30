@@ -13,7 +13,8 @@ La plataforma permite:
 - Estimación de precio y tiempo antes de confirmar; el pasajero paga exactamente el precio que vio, aunque la demanda cambie después.
 - Solicitud de viajes y búsqueda de choferes cercanos.
 - Aceptación exclusiva, transiciones `ASIGNADO → CHOFER_EN_CAMINO → EN_CURSO → FINALIZADO` y cancelación actor-aware (pasajero dueño o chofer asignado), resueltas correctamente aunque ocurran al mismo tiempo.
-- Ofertas con vencimiento, seguimiento en tiempo real y tarifa final: pendientes (RF-07, RF-22 y E4). El cobro simulado sobre `precioFijadoCentavos` sí está implementado.
+- Ofertas con vencimiento, seguimiento en tiempo real y tarifa final calculada en el servidor sobre el recorrido y el tiempo reales, sin superar el precio que vio el pasajero (RF-07, RF-22, RF-11, RF-12 y RF-20).
+- Cobro simulado único, atómico e idempotente, por el monto de la tarifa final (RF-13).
 - Historial de viajes y operador de soporte.
 
 ## Organización

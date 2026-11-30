@@ -155,10 +155,12 @@ export async function prepararDatos(baseDeDatos, { choferes, pasajeros, viajes }
      )
      INSERT INTO viajes (id, pasajero_id, origen_lat, origen_lng, destino_lat, destino_lng,
        distancia_estimada_m, precio_fijado_centavos, cotizacion_id, multiplicador_fijado,
-       chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en)
+       chofer_id, estado, solicitado_en, asignado_en, iniciado_en, cerrado_en,
+       distancia_real_m, tiempo_real_s, tarifa_final_centavos)
      SELECT viaje_id, pasajero_id, -34.6037, -58.3816, -34.6083, -58.3712, distancia, 250000,
             cotizacion_id, 1.0000, chofer_id, 'FINALIZADO', cierre - interval '19 minutes',
-            cierre - interval '18 minutes', cierre - interval '15 minutes', cierre
+            cierre - interval '18 minutes', cierre - interval '15 minutes', cierre,
+            distancia, tiempo, 250000
        FROM datos`,
     [viajes, ids.zona, ids.regla, ids.tarifa],
   );
