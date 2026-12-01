@@ -1,0 +1,16 @@
+# Ajustes SOLO para correr la demo (scripts/demo). Se usa encima de compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --build
+#
+# - Todos los clientes de la demo salen de la misma máquina, o sea de la misma
+#   IP: los límites por IP los bloquearían entre sí. Se suben solo acá.
+#   El límite de ubicación por chofer queda como en producción.
+# - Las ofertas vencen a los 10 s (en vez de 30 s) para no esperar tanto en la
+#   escena «oferta que vence».
+services:
+  app:
+    environment:
+      RATE_LIMIT_MAX: '100000'
+      VIAJES_RATE_LIMIT_MAX: '100000'
+      OFERTA_VIGENCIA_MS: '10000'
+      OFERTA_BARRIDO_MS: '1000'

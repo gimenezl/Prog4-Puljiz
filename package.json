@@ -24,6 +24,8 @@
     "medir:busqueda": "node scripts/medir-busqueda.js",
     "carga:preparar": "node scripts/carga/preparar-datos.js",
     "carga:medir": "node scripts/carga/medir-carga.js",
+    "demo:preparar": "node scripts/demo/preparar.js --confirmar",
+    "demo": "node scripts/demo/ejecutar.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "audit:prod": "pnpm audit --prod",

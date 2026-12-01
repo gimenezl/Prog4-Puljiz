@@ -1,10 +1,8 @@
 # Verificación local automática
 
-> **Nota de snapshot:** el resumen de 15 OK / 3 omitidos corresponde a
-> `pnpm verificar` sin base real. La ejecución actual también incluye
-> `pnpm verificar:postgres` con `pnpm test:db:up` previo: 16 OK, 0 fail, 2
-> omitidos (PM-17 con `--auditoria`, PM-18 con `--suite`). Ver
-> `docs/rf09-rf07-rf22-rf08-rf10-requerimientos-y-cambios.md` §3.4.
+> **Resultados vigentes (2026-12-01):** `pnpm verificar` da 15 OK y 3
+> omitidos; con `pnpm test:db:up` previo, `pnpm verificar:postgres` da 16 OK y 2
+> omitidos (PM-17 se corre con `--auditoria` y PM-18 con `--suite`).
 
 Este documento explica `scripts/verificar-requerimientos.js`, un verificador
 que levanta la aplicación real en un puerto efímero y recorre por HTTP los
@@ -307,10 +305,9 @@ prefijo `verif-`.
 | `pnpm verificar` | API completa en memoria, PM-01 a PM-16. | Antes de entregar o después de un cambio. |
 | `pnpm verificar:postgres` | API completa contra PostgreSQL, incluido PM-10. | Para validar persistencia, concurrencia y transacciones. |
 | `pnpm test` | Suite unitaria, de integración y de arquitectura. | En cada cambio y en CI. |
-| `docs/prueba-manual-requerimientos.md` | Recorrido manual con `curl` y consultas SQL. | Para defender el trabajo o diagnosticar un caso puntual. |
+| `pnpm demo` | Demo con datos de Buenos Aires contra el sistema levantado con Compose. | Para mostrar el sistema funcionando de punta a punta. |
 | `pnpm audit:prod` | Auditoría de dependencias de producción. | Antes de entregar. |
 
 El verificador no reemplaza a la suite: la complementa con una prueba de caja
-negra sobre la aplicación compuesta. Tampoco reemplaza la guía manual: usa los
-mismos casos para que puedas comparar el resultado automático con el recorrido
-paso a paso.
+negra sobre la aplicación compuesta. La guía manual con `curl` de cada etapa
+está en `docs/historial/prueba-manual-requerimientos.md`.

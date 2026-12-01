@@ -3,7 +3,7 @@ import { ESTADOS_VIAJE } from '../../../domain/entities/viaje.js';
 import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
 import { distanciaRecorridaM } from '../../../domain/services/recorrido.js';
 import { calcularTarifaFinal } from '../../../domain/services/tarifa-final.js';
-import { huellaContenido } from '../../services/idempotencia.js';
+import { huellaContenido, validarClaveIdempotencia } from '../../services/idempotencia.js';
 
 class ConflictoDeIdempotencia extends Error {}
 
@@ -53,12 +53,10 @@ export function crearFinalizarViaje({
   ttlIdempotenciaMs = 24 * 60 * 60_000,
 }) {
   return async function finalizarViaje({ viajeId, choferId, claveIdempotencia }) {
-    if (typeof claveIdempotencia !== 'string' || claveIdempotencia.trim().length === 0) {
-      throw new ErrorDeDominio(
-        'CLAVE_DE_IDEMPOTENCIA_REQUERIDA',
-        'La cabecera Idempotency-Key es obligatoria para finalizar un viaje y cobrar.',
-      );
-    }
+    validarClaveIdempotencia(
+      claveIdempotencia,
+      'La cabecera Idempotency-Key es obligatoria para finalizar un viaje y cobrar.',
+    );
 
     const alcance = `viaje:finalizar:${choferId}`;
     const huella = huellaContenido({ viajeId });

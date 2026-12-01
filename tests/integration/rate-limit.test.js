@@ -246,3 +246,34 @@ test('el login fallido conserva su límite independiente y sus encabezados', asy
   afirmarEncabezadosInformativos(segundo.respuesta);
   assert.equal(Number(segundo.respuesta.headers.get('retry-after')) > 0, true);
 });
+
+test('una Idempotency-Key de más de 255 caracteres responde 400, no 500', async (t) => {
+  const { urlBase } = await crearAplicacion(t);
+  const token = await registrarPasajero(urlBase, 'clave-larga@example.com');
+
+  const respuesta = await llamar(`${urlBase}/viajes`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': 'x'.repeat(300) },
+    body: { origen: ORIGEN, destino: DESTINO },
+  });
+
+  assert.equal(respuesta.respuesta.status, 400);
+  assert.equal(respuesta.cuerpo.error.codigo, 'DATOS_INVALIDOS');
+});
+
+test('los mensajes de validación salen en español', async (t) => {
+  const { urlBase } = await crearAplicacion(t);
+  const token = await registrarPasajero(urlBase, 'mensajes@example.com');
+
+  const respuesta = await llamar(`${urlBase}/viajes`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': 'mensajes-1' },
+    body: { origen: ORIGEN },
+  });
+
+  assert.equal(respuesta.respuesta.status, 400);
+  assert.match(respuesta.cuerpo.error.mensaje, /se esperaba/);
+  assert.doesNotMatch(respuesta.cuerpo.error.mensaje, /Invalid input|expected/);
+});

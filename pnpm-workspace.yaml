@@ -1,0 +1,5 @@
+# Versiones forzadas de dependencias transitivas con avisos de seguridad
+# (docs/auditoria-dependencias.md). Las dos entran solo por ESLint, en desarrollo.
+overrides:
+  cross-spawn@<7.1.0: '>=7.1.0'
+  minimatch@>=7.0.0 <11.0.1: '>=11.0.1'

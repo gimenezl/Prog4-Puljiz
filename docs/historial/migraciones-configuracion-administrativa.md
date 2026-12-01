@@ -330,15 +330,14 @@ Archivos: `tests/integration/postgres/configuracion-administrativa.test.js` y
 
 ### Resultados vigentes
 
-> Las cifras del 2026-11-20 (207/207 y 25/25) son el snapshot de esta entrega;
-> los resultados actuales son los de la tabla siguiente. Detalle en
-> `docs/rf09-rf07-rf22-rf08-rf10-requerimientos-y-cambios.md` §3.4.
+> Resultados de la entrega final (2026-12-01), sobre `main`. La evolución por
+> etapa está en `docs/historial/`.
 
 | Comando | Resultado |
 | --- | --- |
-| `pnpm test:unit` | 189 tests, 189 pass, 0 fail |
-| `pnpm test:integration` | 58 tests, 58 pass, 0 fail; 4 suites PG omitidas aquí |
-| `pnpm test:db:up` → `pnpm test:integration:db` → `pnpm test:db:down` | 48 tests PostgreSQL reales, 48 pass, 0 fail, 0 skipped |
+| `pnpm test:unit` | 268 tests, 268 pass, 0 fail |
+| `pnpm test:integration` | 88 tests, 88 pass, 0 fail (sin base: las suites de PostgreSQL se omiten acá) |
+| `pnpm test:db:up` → `pnpm test:integration:db` → `pnpm test:db:down` | 70 tests contra PostgreSQL real, 70 pass, 0 fail |
 | `pnpm verificar` | 15 casos OK, 0 fallas, 3 omitidos |
 | `pnpm test:db:up` → `pnpm verificar:postgres` | 16 OK, 0 fallas, 2 omitidos |
 
@@ -371,7 +370,7 @@ para explicar precios.
   `db/migrations/011_cotizaciones.sql`
 - `tests/integration/postgres/configuracion-administrativa.test.js`
 - `tests/integration/postgres/cotizaciones.test.js`
-- `docs/rf23-rf16-requerimientos-y-cambios.md`
+- `docs/historial/rf23-rf16-requerimientos-y-cambios.md`
 - `docs/api.md` §5.2 y §5.3
 - `docs/modelo.md` §4.5 a §4.7 y §7.1
 - `docs/adr/0005-cotizacion-inmutable-para-precio-dinamico.md`

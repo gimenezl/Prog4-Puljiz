@@ -124,7 +124,7 @@ La primera versión del adaptador unía `ubicaciones_vigentes` con `choferes` me
 ### 1.6 Limitaciones y pendientes
 
 - **El valor aislado de la corrida 3 de PostGIS con 5000 choferes** (p95 13,5 ms y máximo 27 ms, frente a ~6 ms en las otras) coincide con el `UPDATE` de 5000 ubicaciones antes de esa corrida. Probablemente sea el autovacuum limpiando esas filas, pero **no se verificó**.
-- **No es una medición con carga concurrente.** Las búsquedas son secuenciales y no hay escrituras de ubicación en simultáneo. El ADR-0006 pide además medir con **500 choferes actualizando cada 2 segundos**: queda para la tarjeta «E4 · Simulador, carga y mediciones».
+- **No es una medición con carga concurrente.** Las búsquedas son secuenciales y no hay escrituras de ubicación en simultáneo. La medición con **500 choferes actualizando cada 2 segundos** que pide el ADR-0006 está en la §2.
 - **Una sola máquina, dentro de Docker en WSL2.** Los valores absolutos dependen del entorno. La comparación entre mecanismos es válida porque los dos corrieron en las mismas condiciones.
 - **El medidor de demanda de las cotizaciones todavía filtra en JavaScript** (mecanismo D). Según esta medición, con 5000 choferes cuesta ~13 veces más que PostGIS por cada cotización. Se recomienda migrarlo a una consulta con `ST_Covers` y el mismo patrón de subconsulta escalar.
 
@@ -272,7 +272,7 @@ La carrera principal del sistema es **varios choferes intentando quedarse con el
 
 - **La versión ingenua rompe al servidor para todos:** cada simulación congela el event loop medio segundo. En ese tiempo el endpoint liviano pasa de 19 ms a más de 400 ms de p99, y los envíos de ubicación y las cotizaciones, de 25–40 ms a más de 300 ms de p95.
 - **La versión final deja al servidor como si no hubiera simulación:** `/health`, la ubicación, las ofertas y el throughput quedan dentro del ruido de la variante base. El costo es memoria: unos 130 MiB más de RSS mientras hay simulaciones, por las columnas y el heap del worker.
-- **La asignación no depende de la simulación**, sino de cada cuánto consultan los choferes (2 s): p50 de unos 1,1 s y p95 de unos 2 s en las tres variantes. Para bajarla haría falta empujar la oferta al chofer en tiempo real (tarjeta E4 · tiempo real) en lugar de esperar su consulta.
+- **La asignación no depende de la simulación**, sino de cada cuánto consultan los choferes (2 s): p50 de unos 1,1 s y p95 de unos 2 s en las tres variantes. Para bajarla, el chofer tiene que enterarse de la oferta sin consultar: desde la tarjeta de tiempo real (ADR-0009) la oferta también le llega por SSE en el momento, y el polling queda para clientes sin SSE. Esta medición se hizo antes de eso, con polling.
 - **Sacar el cálculo a un worker no alcanza** si el hilo principal igual maneja todos los datos (§2.6).
 
 ### 2.9 Limitaciones
