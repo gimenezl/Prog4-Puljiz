@@ -130,7 +130,7 @@ No son motivos del dominio: los generan Express, los middlewares o el manejador 
 | Aspecto | Regla |
 |---|---|
 | **Operaciones que la exigen hoy** | `POST /viajes`, `POST /viajes/{id}/finalizar` y `POST /cotizaciones/{id}/confirmar`. La política detallada está en `docs/politica-de-idempotencia.md`. |
-| **Cabecera** | `Idempotency-Key: <texto>`. Obligatoria y no vacía; sin ella se responde `400 CLAVE_DE_IDEMPOTENCIA_REQUERIDA`. Se recomienda un UUID v4 generado por el cliente. Longitud máxima efectiva: 255 caracteres (ver §8, D18). |
+| **Cabecera** | `Idempotency-Key: <texto>`. Obligatoria y no vacía; sin ella se responde `400 CLAVE_DE_IDEMPOTENCIA_REQUERIDA`. Se recomienda un UUID v4 generado por el cliente. Longitud máxima: 255 caracteres; una clave más larga responde `400 DATOS_INVALIDOS`. |
 | **Alcance** | Usuario más operación: `viaje:crear:<pasajeroId>`, `viaje:finalizar:<choferId>` y `cotizacion:confirmar:<pasajeroId>`. La misma clave usada por dos usuarios distintos son dos claves distintas. |
 | **Contenido comparado** | Huella SHA-256 del contenido normalizado, con las claves ordenadas: `origen` y `destino` al crear; `viajeId` al finalizar; `cotizacionId` y `pasajeroId` al confirmar. El orden de las propiedades del JSON no importa. La clave no forma parte de la huella. |
 | **Atomicidad** | La clave se registra en la **misma transacción** que el efecto (el viaje creado, el viaje finalizado con su cobro, o la cotización confirmada con el viaje resultante). Dos solicitudes simultáneas con la misma clave producen un solo efecto y reciben la misma respuesta (ADR-0004, C5 y ADR-0005). |
@@ -564,9 +564,9 @@ Con la tarifa por defecto: `100000 + round(4,777 km × 50000) = 338850`, acotado
 | 400 | `DATOS_INVALIDOS` | Campo `precio` → `"Datos inválidos: campos no permitidos: precio"` |
 | 400 | `DATOS_INVALIDOS` | Origen igual al destino → `"El destino debe ser distinto del origen."` |
 | 400 | `DATOS_INVALIDOS` | `lat: 100` → `"La coordenada latitud no es válida."` |
+| 400 | `DATOS_INVALIDOS` | `Idempotency-Key` de más de 255 caracteres → `"La cabecera Idempotency-Key no puede superar los 255 caracteres."` |
 | 403 | `NO_AUTORIZADO` | Otro rol. |
 | 409 | `CLAVE_REUTILIZADA_CON_OTRO_CONTENIDO` | `"La clave de idempotencia ya fue usada con otro contenido."` |
-| 500 | `ERROR_INTERNO` | `Idempotency-Key` de más de 255 caracteres (bug, §8, D18). |
 
 #### `GET /viajes/disponibles`
 
