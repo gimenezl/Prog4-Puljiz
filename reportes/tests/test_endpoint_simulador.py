@@ -28,8 +28,10 @@ class NodeSimulado:
     def __init__(self, viajes=None, error=None):
         self.viajes = viajes or []
         self.error = error
+        self.pedidos = []
 
     def viajes_finalizados(self, zona_id, desde, hasta):
+        self.pedidos.append((zona_id, desde, hasta))
         if self.error:
             raise self.error
         return self.viajes
@@ -71,6 +73,15 @@ def test_simula_la_regla_sobre_los_viajes_de_node(cliente, con_node):
     assert datos["real"]["recaudacionCentavos"] == 3500
     assert datos["simulado"]["recaudacionCentavos"] == 3000
     assert datos["diferenciaCentavos"] == -500
+
+
+def test_le_pide_a_node_las_fechas_como_texto_iso(cliente, con_node):
+    node = NodeSimulado(VIAJES)
+    con_node(node)
+
+    pedir(cliente, CUERPO)
+
+    assert node.pedidos == [("zona-centro", "2026-11-01T00:00:00+00:00", "2026-11-08T00:00:00+00:00")]
 
 
 def test_alcanza_con_indicar_solo_el_tope(cliente, con_node):

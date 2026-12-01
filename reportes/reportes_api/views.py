@@ -193,7 +193,9 @@ def simular(request):
     if piso is not None and tope is not None and piso > tope:
         raise DatosInvalidos("piso no puede ser mayor que tope.")
 
-    viajes = crear_cliente_node().viajes_finalizados(zona_id, desde, hasta)
+    viajes = crear_cliente_node().viajes_finalizados(
+        zona_id, desde.isoformat(), hasta.isoformat()
+    )
     resultado = simular_regla(viajes, piso, tope)
 
     return Response(
