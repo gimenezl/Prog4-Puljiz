@@ -152,3 +152,8 @@ REST_FRAMEWORK = {
     # Traduce los errores del servicio (Node caído, rango inválido) a respuestas HTTP.
     'EXCEPTION_HANDLER': 'reportes_api.errores.manejador_de_excepciones',
 }
+
+# Límites del multiplicador que usa la auditoría de precios (por defecto, los
+# mismos de la configuración inicial de Node: de 1.00 a 2.00).
+REPORTES_MULTIPLICADOR_MIN = os.environ.get('REPORTES_MULTIPLICADOR_MIN', '1.00')
+REPORTES_MULTIPLICADOR_MAX = os.environ.get('REPORTES_MULTIPLICADOR_MAX', '2.00')
