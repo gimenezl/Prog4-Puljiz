@@ -1,3 +1,6 @@
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -5,6 +8,8 @@ from rest_framework.decorators import (
 )
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+
+from app.analisis import calcular_demanda_por_hora
 
 from .cliente_node import crear_cliente_node
 from .errores import error
@@ -73,3 +78,28 @@ def consultar(request, zona_id):
         return error(404, "NO_ENCONTRADO", "Todavía no se calculó un reporte para esta zona.")
 
     return Response(reporte_a_json(reporte))
+
+
+@api_view(["GET"])
+def demanda_por_hora(request, zona_id):
+    """GET /reportes/zonas/{zonaId}/demanda-por-hora?desde=...&hasta=...
+
+    Pide los viajes a Node y los agrupa por hora del día: cuántos viajes hubo,
+    cuánto se cobró y qué multiplicador promedio se aplicó en cada franja.
+    No guarda nada.
+    """
+    desde, hasta = leer_rango(request)
+    viajes = crear_cliente_node().viajes_finalizados(
+        zona_id, desde.isoformat(), hasta.isoformat()
+    )
+    nombre_zona_horaria = settings.REPORTES_ZONA_HORARIA
+
+    return Response(
+        {
+            "zonaId": zona_id,
+            "desde": fecha_iso(desde),
+            "hasta": fecha_iso(hasta),
+            "zonaHoraria": nombre_zona_horaria,
+            "franjas": calcular_demanda_por_hora(viajes, ZoneInfo(nombre_zona_horaria)),
+        }
+    )

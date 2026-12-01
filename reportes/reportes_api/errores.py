@@ -34,7 +34,7 @@ def manejador_de_excepciones(excepcion, contexto):
         return error(
             503,
             "SERVICIO_NO_DISPONIBLE",
-            "Node no respondió. Se conserva el reporte anterior.",
+            "Node no respondió. Reintentá más tarde: los reportes ya guardados se conservan.",
         )
 
     # Cualquier otra excepción es un error inesperado: que lo maneje Django (500).
