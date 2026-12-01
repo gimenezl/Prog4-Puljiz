@@ -2,7 +2,7 @@
 
 > **Grupo 7 · Programación IV (UTN)** · Tarjeta «E0 · Contrato de API y permisos»
 >
-> **Estado:** este contrato incluye la configuración administrativa y el flujo de cotización de la rama E2 (§5.2 y §5.3), las transiciones de viaje de RF-09/RF-10 (§4.4 y §5.6) y las ofertas con vencimiento y el cierre por falta de candidatos de RF-07/RF-22 (§5.5). Los endpoints **existentes** están documentados tal como funcionan hoy; los **propuestos** todavía no existen y están marcados «Propuesto — tarjeta X».
+> **Estado:** contrato de la entrega final (2026-12-01). Todo lo que figura acá está implementado y documentado tal como funciona; los ejemplos de respuesta salen de la aplicación real.
 >
 > **Alcance:** variante de **precio dinámico**. No hay flotas, cupos ni administradores de flota.
 
@@ -14,7 +14,7 @@
 2. [Códigos de error](#2-códigos-de-error)
 3. [Idempotencia](#3-idempotencia)
 4. [Endpoints existentes](#4-endpoints-existentes)
-5. [Endpoints propuestos](#5-endpoints-propuestos)
+5. [Precio dinámico, ofertas, tiempo real e integraciones](#5-precio-dinámico-ofertas-tiempo-real-e-integraciones)
 6. [Tabla de permisos](#6-tabla-de-permisos)
 7. [Límites](#7-límites)
 8. [Diferencias con el modelo](#8-diferencias-con-el-modelo)
@@ -73,7 +73,7 @@ En los ejemplos de este documento, los UUID, tokens y `requestId` reales se reem
 
 ### 2.1 Códigos del dominio (`error-mapping.js`)
 
-Esta tabla coincide exactamente con `ESTADOS_HTTP_POR_CODIGO` en `src/infrastructure/adapters/in/http/error-mapping.js`. Con la excepción marcada *(previsto, E3)*, todos los códigos están implementados y pueden ser lanzados por un caso de uso, una entidad o un repositorio.
+Esta tabla coincide exactamente con `ESTADOS_HTTP_POR_CODIGO` en `src/infrastructure/adapters/in/http/error-mapping.js`. Todos los códigos están implementados y pueden ser lanzados por un caso de uso, una entidad o un repositorio.
 
 | Código | HTTP | Cuándo ocurre |
 |---|---:|---|
@@ -82,10 +82,11 @@ Esta tabla coincide exactamente con `ESTADOS_HTTP_POR_CODIGO` en `src/infrastruc
 | `NO_AUTENTICADO` | 401 | Falta la cabecera `Authorization: Bearer`, el token no es válido, venció o no contiene una identidad válida. |
 | `NO_AUTORIZADO` | 403 | El rol no está permitido en la ruta (verificación por rol) o el recurso no pertenece al solicitante (verificación por recurso). Ver §6.1. |
 | `NO_ENCONTRADO` | 404 | El recurso pedido por identificador no existe (usuario, viaje o perfil de chofer). |
+| `UBICACION_NO_DISPONIBLE` | 404 | Se consulta la ubicación de un viaje cuyo chofer todavía no informó su posición. |
 | `EMAIL_YA_REGISTRADO` | 409 | Registro con un email que ya tiene cuenta (sin distinguir mayúsculas). |
 | `TRANSICION_INVALIDA` | 409 | El estado actual del viaje no admite la operación (por ejemplo, cancelar un viaje ya cancelado o finalizar uno que no está `EN_CURSO`), o el viaje ya tiene un cobro registrado. La excepción deliberada es `asignar()` sobre un estado terminal, que responde `VIAJE_NO_DISPONIBLE` (ADR-0004). |
 | `VIAJE_NO_DISPONIBLE` | 409 | Se intenta aceptar un viaje que ya no está `SOLICITADO` (lo tomó otro chofer o se canceló). |
-| `OFERTA_NO_PENDIENTE` | 409 | *(previsto, E3)* La oferta ya fue aceptada, rechazada o anulada. |
+| `OFERTA_NO_PENDIENTE` | 409 | La oferta ya fue aceptada, rechazada o anulada. |
 | `CHOFER_NO_ELEGIBLE` | 409 | El chofer no tiene perfil, no está habilitado, no está disponible o no tiene una ubicación reciente (al listar o aceptar viajes); también al declararse disponible o informar ubicación sin estar habilitado. |
 | `CHOFER_OCUPADO` | 409 | El chofer ya tiene un viaje activo. |
 | `PATENTE_YA_REGISTRADA` | 409 | La patente ya pertenece al vehículo de otro chofer. |
@@ -93,12 +94,13 @@ Esta tabla coincide exactamente con `ESTADOS_HTTP_POR_CODIGO` en `src/infrastruc
 | `COTIZACION_YA_CONFIRMADA` | 409 | La cotización ya generó un viaje con otra clave de idempotencia. |
 | `CLAVE_REUTILIZADA_CON_OTRO_CONTENIDO` | 409 | Se reutilizó una `Idempotency-Key` vigente con otro contenido (otra cotización, otro viaje o distinto cuerpo). |
 | `CLAVE_DE_IDEMPOTENCIA_REQUERIDA` | 400 | Falta la cabecera `Idempotency-Key` (o está vacía) en una operación que la exige. |
-| `OFERTA_VENCIDA` | 410 | *(previsto, E3)* La oferta venció: `ahora` es mayor o igual que `venceEn`. |
+| `OFERTA_VENCIDA` | 410 | La oferta venció: `ahora` es mayor o igual que `venceEn`. |
 | `COTIZACION_VENCIDA` | 410 | La cotización venció antes de confirmarla. |
 | `VERSION_YA_PUBLICADA` | 409 | Se intenta editar o volver a publicar una tarifa o regla publicada (I12). |
 | `ZONAS_SUPERPUESTAS` | 409 | Una zona activa nueva o modificada se solapa con otra (I16). |
 | `NOMBRE_YA_REGISTRADO` | 409 | Ya existe una zona con el mismo nombre, sin distinguir mayúsculas. |
 | `CONFIGURACION_INCOMPLETA` | 503 | Falta una tarifa o una regla publicada y vigente para cotizar. |
+| `SERVICIO_NO_DISPONIBLE` | 503 | El servicio Python no respondió dentro del tiempo máximo, rechazó la conexión o rompió el contrato (ADR-0007). |
 | `SIMULACION_OCUPADA` | 503 | Ya hay demasiadas simulaciones de reglas en curso (ADR-0008). |
 | `SIMULACION_TIEMPO_AGOTADO` | 503 | La simulación superó el tiempo máximo y se cortó (ADR-0008). |
 | `FUERA_DE_COBERTURA` | 422 | El origen de la cotización no pertenece a ninguna zona activa. |
@@ -119,15 +121,6 @@ No son motivos del dominio: los generan Express, los middlewares o el manejador 
 | `SOLICITUD_INVALIDA` | 4xx | `error-handler.js` | Respaldo para un error técnico con estado 4xx sin código conocido. |
 | `ERROR_INTERNO` | 500 | `error-handler.js` | Cualquier error no controlado. El detalle queda solo en el log. |
 
-### 2.3 Códigos propuestos para las próximas tarjetas
-
-Todavía **no** están en `error-mapping.js`. La tarjeta que los use debe agregarlos allí.
-
-| Código propuesto | HTTP | Cuándo | Tarjeta |
-|---|---:|---|---|
-| `UBICACION_NO_DISPONIBLE` | 404 | Se consulta la ubicación de un viaje sin ubicación vigente del chofer. | E4 · tiempo real |
-| `SERVICIO_NO_DISPONIBLE` | 503 | El servicio Python no respondió dentro del tiempo máximo (ADR-0007). | E4 · parte Python |
-
 ---
 
 ## 3. Idempotencia
@@ -146,7 +139,7 @@ Todavía **no** están en `error-mapping.js`. La tarjeta que los use debe agrega
 | **Misma clave y otro contenido** | `409 CLAVE_REUTILIZADA_CON_OTRO_CONTENIDO`. No se crea nada. |
 | **Orden de validación** | Autenticación → rol → esquema del cuerpo → cabecera `Idempotency-Key` → reglas del dominio. Un cuerpo inválido sin clave responde `DATOS_INVALIDOS`, no `CLAVE_DE_IDEMPOTENCIA_REQUERIDA`. |
 
-### 3.2 Operaciones con clave y operaciones futuras
+### 3.2 Qué operaciones usan clave
 
 | Operación | Exige clave | Estado |
 |---|---|---|
@@ -1013,25 +1006,17 @@ Cualquier método o ruta no declarados responde:
 
 ---
 
-## 5. Endpoints propuestos
+## 5. Precio dinámico, ofertas, tiempo real e integraciones
 
-Los bloques §5.2 y §5.3 ya están **implementados** en la rama E2, §5.5 quedó
-**implementado** con RF-07/RF-22, §5.6 con RF-09/RF-10, §5.9 en E5 y el lado
-Node de §5.10 con la integración Python, §5.7 con tiempo real y recorrido; el resto sigue
-propuesto (E4 y E5). Cada tarjeta puede ajustar nombres o campos, pero cualquier
-cambio se refleja aquí en el mismo PR. Valen las convenciones de §1: esquemas
-estrictos, sin importes del cliente, montos en centavos, multiplicador como
-texto, fechas en UTC.
+Endpoints agregados de E2 a E5, todos implementados. Valen las convenciones de
+§1: esquemas estrictos, sin importes del cliente, montos en centavos,
+multiplicador como texto y fechas en UTC.
 
 ### 5.1 Cuentas del personal
 
-#### `POST /usuarios` — Propuesto — tarjeta E1 · RF-01 y base transversal
-
-- **Roles:** `ADMINISTRADOR`.
-- **Descripción:** crea cuentas de `OPERADOR_SOPORTE` o `ADMINISTRADOR`, que no se pueden autorregistrar (ADR-0003, Q7). Hoy solo las crea el seed.
-- **Cuerpo:** `{ "email", "nombre", "contrasena", "rol" }`, con `rol` en `OPERADOR_SOPORTE` o `ADMINISTRADOR`.
-- **Éxito:** `201 Created` con `{ "usuario": { … } }`.
-- **Errores:** `400 DATOS_INVALIDOS`, `403 NO_AUTORIZADO`, `409 EMAIL_YA_REGISTRADO`.
+No hay endpoint para crear cuentas de `OPERADOR_SOPORTE` o `ADMINISTRADOR`: no
+se pueden autorregistrar (ADR-0003, Q7) y se crean con el seed
+(`pnpm db:seed`). Ver §8, D13.
 
 ### 5.2 Zonas, tarifas y reglas de multiplicador
 
@@ -1308,15 +1293,9 @@ Ningún importe ni multiplicador lo envía el cliente.
 
 ### 5.4 Vehículo y ubicación del chofer
 
-`GET` y `PUT /choferes/yo/vehiculo` y `PUT /choferes/yo/ubicacion` **ya existen** (§4.3). Quedan propuestos:
+`GET` y `PUT /choferes/yo/vehiculo` y `PUT /choferes/yo/ubicacion` están en §4.3.
 
-#### `GET /choferes/{usuarioId}` — Propuesto — tarjeta E5 · historial y soporte
-
-- **Roles:** `OPERADOR_SOPORTE`, `ADMINISTRADOR`.
-- **Descripción:** perfil operativo y vehículo de cualquier chofer. Los casos de uso `obtener-perfil-chofer.js` y `obtener-vehiculo.js` ya admiten al administrador y a soporte; falta la ruta.
-- **Éxito:** `200 OK` con `{ "chofer": { … }, "vehiculo": { … } | null }`.
-
-#### Recorrido histórico — implementado (RF-20, ADR-0009)
+#### Recorrido histórico (RF-20, ADR-0009)
 
 Con un viaje en seguimiento, `PUT /choferes/yo/ubicacion` también agrega un punto al recorrido (fase `ACERCAMIENTO` o `EN_CURSO`) en una tabla aparte, para no agrandar el índice de la ubicación vigente, y publica la posición por el canal de tiempo real. Detalle en §5.7.
 
@@ -1542,12 +1521,7 @@ El cobro simulado **ya existe**: se registra y se ejecuta dentro de `POST /viaje
 ### 5.9 Historial y soporte
 
 `GET /viajes` (historial propio), `GET /viajes/activos` (soporte y
-administración) y la cancelación por soporte **ya existen** (§4.4). Quedan
-propuestos para más adelante:
-
-- Filtros por fecha `desde` y `hasta` en el historial.
-- Que soporte vea los datos básicos de los participantes de los viajes que
-  atiende (§8, D10) y el perfil del chofer (`GET /choferes/{usuarioId}`, §5.4).
+administración) y la cancelación por soporte están en §4.4.
 
 ### 5.10 Integración con Python
 
@@ -1620,7 +1594,7 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 
 ## 6. Tabla de permisos
 
-**✓** permitido · **✗** rechazado · **propio** solo sobre recursos propios · *cursiva* = endpoint propuesto.
+**✓** permitido · **✗** rechazado · **propio** solo sobre recursos propios.
 
 | Endpoint | `PASAJERO` | `CHOFER` | `OPERADOR_SOPORTE` | `ADMINISTRADOR` | Servicio Python |
 |---|:-:|:-:|:-:|:-:|:-:|
@@ -1641,7 +1615,6 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | `POST /viajes/{id}/cancelar` | propio (dueño) | propio (asignado) | ✓ (también `EN_CURSO`) | ✗ | ✗ |
 | `POST /viajes/{id}/finalizar` | ✗ | propio (asignado) | ✗ | ✗ | ✗ |
 | `GET /viajes/{id}/cobro` | propio | propio (asignado) | ✓ | ✓ | ✗ |
-| *`POST /usuarios`* | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `GET`, `POST /admin/configuracion/zonas` y `PATCH /admin/configuracion/zonas/{id}` | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `GET`, `POST /admin/configuracion/tarifas`, `PATCH /…/{id}` y `POST /…/{id}/publicar` | ✗ | ✗ | ✗ | ✓ | ✗ |
 | `GET`, `POST /admin/configuracion/reglas`, `PATCH /…/{id}` y `POST /…/{id}/publicar` | ✗ | ✗ | ✗ | ✓ | ✗ |
@@ -1650,7 +1623,6 @@ Los endpoints propios de Python (`POST /reportes/zonas/{zonaId}/actualizar` y `G
 | `GET /cotizaciones/{id}` | propio | ✗ | ✓ | ✓ | ✗ |
 | `POST /cotizaciones/{id}/confirmar` | propio | ✗ | ✗ | ✗ | ✗ |
 | `GET`, `PUT /choferes/yo/vehiculo` | ✗ | propio | ✗ | ✗ | ✗ |
-| *`GET /choferes/{usuarioId}`* | ✗ | ✗ | ✓ | ✓ | ✗ |
 | `PUT /choferes/yo/ubicacion` | ✗ | propio (habilitado) | ✗ | ✗ | ✗ |
 | `GET /ofertas` | ✗ | propio | ✗ | ✗ | ✗ |
 | `POST /ofertas/{id}/aceptar`, `…/rechazar` | ✗ | propio (destinatario) | ✗ | ✗ | ✗ |
@@ -1703,14 +1675,9 @@ Hoy los casos de uso buscan el recurso **antes** de verificar el permiso: un ide
 - `PUT /choferes/yo/ubicacion` **no cuenta para el límite global**: muchos choferes detrás de una misma IP (una red móvil o el simulador de carga con 500 choferes cada 2 s, unos 15 000 envíos por minuto) se bloquearían entre sí. Lo cubre su límite por chofer. Un pedido sin token a esa ruta no consume ningún contador, pero se rechaza en la autenticación, que solo verifica una firma y no toca la base.
 - El contador «de viajes» cubre también cotizar, confirmar y las escrituras de configuración; el mensaje de error conserva el texto histórico («operaciones sobre viajes»).
 
-### 7.2 Límites propuestos para endpoints costosos
+### 7.2 Límites por usuario
 
-| Endpoint | Motivo | Propuesta | Tarjeta |
-|---|---|---|---|
-| `PUT /choferes/yo/ubicacion` | Alta frecuencia por diseño. | **Implementado** (§7.1): límite por chofer, fuera del global por IP. | E4 · simulador, carga y mediciones |
-| `GET /reportes/zonas/{zonaId}` | Llama a otro servicio. | **Implementado** (§7.1): 10 por minuto por administrador (clave `usuarioId`). | E4 · parte Python |
-
-Los límites por usuario usan el `usuarioId` del token como clave, no la IP. Si se pasa a varias instancias, los contadores se mueven a un almacén compartido.
+Los límites de ubicación y de reportes usan el `usuarioId` del token como clave, no la IP: muchos choferes detrás de una misma red no se bloquean entre sí. Los contadores viven en memoria; con varias instancias habría que moverlos a un almacén compartido.
 
 ### 7.3 Tamaño del cuerpo
 
@@ -1728,34 +1695,34 @@ Los límites por usuario usan el `usuarioId` del token como clave, no la IP. Si 
 
 ## 8. Diferencias con el modelo
 
-Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR, o una inconsistencia encontrada al probar la API. Las filas marcadas como resueltas reflejan el estado vigente; las demás quedan para la tarjeta indicada, que decide si se corrige el código o el documento.
+Cada fila es algo que el código hace distinto de `docs/modelo.md` o de los ADR, o una inconsistencia encontrada al probar la API. La última columna dice cómo quedó cada una en la entrega final: resuelta en el código o aceptada, con su motivo.
 
-| # | Diferencia | Modelo o ADR | Código hoy | Tarjeta que la resuelve |
+| # | Diferencia | Modelo o ADR | Código | Estado final |
 |---|---|---|---|---|
-| D1 | ~~El viaje se crea directo, sin cotización.~~ **Resuelto; queda una ruta legacy.** | El viaje nace al **confirmar una cotización** y guarda `cotizacionId` y `multiplicadorFijado` (§4.10, §6.1; ADR-0005). | Ya existe el flujo `POST /cotizaciones` → `POST /cotizaciones/{id}/confirmar`, que fija precio y multiplicador y guarda la trazabilidad. `POST /viajes` se conserva como ruta provisional con tarifa por distancia; los viajes confirmados no se recalculan. | Resuelto en E2 · RF-17 + RF-18 + RF-19; queda decidir cuándo retirar `POST /viajes` |
+| D1 | ~~El viaje se crea directo, sin cotización.~~ **Resuelto; queda una ruta legacy.** | El viaje nace al **confirmar una cotización** y guarda `cotizacionId` y `multiplicadorFijado` (§4.10, §6.1; ADR-0005). | Ya existe el flujo `POST /cotizaciones` → `POST /cotizaciones/{id}/confirmar`, que fija precio y multiplicador y guarda la trazabilidad. `POST /viajes` se conserva como ruta provisional con tarifa por distancia; los viajes confirmados no se recalculan. | Resuelta. `POST /viajes` queda como ruta de compatibilidad, con tarifa por distancia. |
 | D2 | ~~No hay ofertas.~~ **Resuelta.** | El viaje se **ofrece** a choferes elegibles y se acepta una oferta con vencimiento (§4.11, §6.2). | Implementado: búsqueda secuencial con una oferta `PENDIENTE` por viaje, barrido de vencimiento en el servidor y cierre `SIN_CHOFERES_DISPONIBLES` (RF-07/RF-22). El flujo directo `GET /viajes/disponibles` + `POST /viajes/{id}/aceptar` se conserva y es coherente con las ofertas. | Resuelta en E3 · RF-07 + RF-22 |
 | D3 | ~~La elegibilidad no mira la ubicación.~~ **Resuelta.** | Chofer elegible = habilitado, disponible, libre **y con ubicación vigente reciente** (§2, I5). | Listar y aceptar viajes exigen una ubicación de menos de `UBICACION_VIGENCIA_MS` (60 s por defecto). | Resuelta en E2 · RF-02 + RF-03 |
 | D4 | ~~Habilitar no exige vehículo.~~ **Resuelta.** | Habilitar exige un vehículo registrado (§6.4, Q11, propuesta). | Habilitar sin vehículo responde `409 CHOFER_SIN_VEHICULO`; el vehículo no se puede borrar. | Resuelta en E2 · RF-02 + RF-03 |
 | D5 | ~~Faltan estados del viaje.~~ **Resuelta.** | Nueve estados con transición `ASIGNADO → CHOFER_EN_CAMINO → EN_CURSO → FINALIZADO`, `iniciadoEn` y cancelación por chofer (§6.1). | El dominio, la migración 013, el repositorio y las rutas `/en-camino` e `/iniciar` implementan la máquina. Excepción cerrada: `asignar()` sobre terminal devuelve `VIAJE_NO_DISPONIBLE` (ADR-0004), no `TRANSICION_INVALIDA`. | Resuelta en E3; integración con ofertas completada (D2) |
 | D6 | ~~El pasajero no puede cancelar con el chofer en camino.~~ **Resuelta.** | El pasajero cancela en `SOLICITADO`, `ASIGNADO` y `CHOFER_EN_CAMINO` (§6.1). | Una sola ruta actor-aware: pasajero dueño o chofer asignado; el estado final lo decide el vínculo con el recurso, no el rol. Soporte se sumó en E5 (`CANCELADO_POR_SOPORTE`, también desde `EN_CURSO`). | Resuelta en E3 y E5 |
 | D7 | ~~Atributos del viaje.~~ **Resuelta.** | `iniciadoEn`, `distanciaRealM`, `tiempoRealS`, `tarifaFinal` (§4.10). | Implementado: migración 017, entidad, repositorio y vista pública. `finalizar` persiste `distanciaRealM`, `tiempoRealS` y `tarifaFinalCentavos` y cobra la tarifa final. | Resuelta en E4 · RF-12 + RF-13 |
-| D8 | Nombre del precio. | `precioFijado` (§4.10). | `precioFijadoCentavos`. Se propone adoptar el sufijo `Centavos` en todos los montos de la API (§1) y alinear el modelo. | E2 · cotizar y confirmar |
+| D8 | Nombre del precio. | `precioFijado` (§4.10). | `precioFijadoCentavos`. Todos los montos de la API llevan el sufijo `Centavos` (§1). | Aceptada: toda la API usa el sufijo `Centavos` (§1). |
 | D9 | ~~Tarifa provisional distinta de la del modelo.~~ **Resuelta para el flujo nuevo.** | `Tarifa` versionada con `base`, `porKm`, `porMinuto` y `precioMaximo`; sin mínimo (§4.7, §7.2). | La cotización usa la tarifa publicada en la base, con componente por minuto y sin mínimo. `POST /viajes` sigue usando las variables `TARIFA_*` y el mínimo histórico hasta que se retire. | Resuelta en E2 · RF-23 + RF-16 |
-| D10 | Soporte no ve usuarios. | El operador ve los datos básicos de los participantes de los viajes que atiende (§3). | `GET /usuarios/{id}` solo admite al propio usuario y al administrador; soporte recibe 403. | E5 · historial y soporte |
-| D11 | Soporte y administrador no ven el perfil de chofer. | Ambos pueden ver el chofer y su vehículo (§3). | Solo existen `GET /choferes/yo` y `GET /choferes/yo/vehiculo`, limitados a `CHOFER`, aunque los casos de uso ya admiten al administrador y a soporte. Se propone `GET /choferes/{usuarioId}` (§5.4). | E5 · historial y soporte |
+| D10 | Soporte no ve usuarios. | El operador ve los datos básicos de los participantes de los viajes que atiende (§3). | `GET /usuarios/{id}` solo admite al propio usuario y al administrador; soporte recibe 403. | Aceptada: soporte trabaja con `GET /viajes/{id}` y `GET /viajes/activos`; no ve perfiles de usuario. |
+| D11 | Soporte y administrador no ven el perfil de chofer. | Ambos pueden ver el chofer y su vehículo (§3). | Solo existen `GET /choferes/yo` y `GET /choferes/yo/vehiculo`, limitados a `CHOFER`, aunque los casos de uso ya admiten al administrador y a soporte. | Aceptada: no hay ruta de perfil de chofer para soporte ni administración. |
 | D12 | El chofer ve todos los viajes solicitados. | El chofer ve solo los viajes que se le **ofrecieron** o asignaron (§3). | **En parte resuelta:** las ofertas limitan la visibilidad al destinatario y ocultan los datos del pasajero; el flujo directo `GET /viajes/disponibles` se conserva por decisión de la entrega y sigue mostrando viajes cercanos con el `pasajeroId`. El buscador de choferes cercanos está implementado y medido. | Resuelta para el flujo de ofertas en E3 · RF-07 + RF-22; el flujo directo queda como compatibilidad |
-| D13 | El administrador no crea cuentas del personal. | El administrador crea operadores y administradores (§3, Q7, propuesta). | Solo el seed las crea (ADR-0003 lo admite como estado actual). Se propone `POST /usuarios` (§5.1). | E1 · RF-01 y base transversal |
-| D14 | Un único código para dos tipos de 403. | `TRANSICION_INVALIDA` cubre también «el actor no puede ejecutarlo» (§9.1). | El código usa `403 NO_AUTORIZADO` tanto para el rol como para el recurso. Se propone mantener `NO_AUTORIZADO` para permisos y reservar `TRANSICION_INVALIDA` para el estado, y actualizar §9.1 del modelo. | E1 · RF-01 y base transversal |
-| D15 | Dos códigos para 404. | — | Recurso inexistente → `NO_ENCONTRADO`; ruta inexistente → `RECURSO_NO_ENCONTRADO`. Es intencional, pero el cliente debe conocer ambos. | E1 · RF-01 y base transversal (decidir si se unifican) |
-| D16 | Existencia antes que permiso. | La autorización por recurso protege los datos ajenos (I10). | `obtener-viaje`, `cancelar-viaje` y `obtener-perfil-usuario` responden `404` antes de verificar el permiso, así que un tercero puede saber si un UUID existe. El riesgo es bajo (UUID aleatorios), pero conviene decidirlo antes del ataque cruzado. | E1 · RF-01 y base transversal |
-| D17 | La respuesta repetida no refleja el estado actual. | La respuesta guardada se devuelve tal cual (§4.13). | Coincide con el modelo, pero el viaje repetido puede mostrar `SOLICITADO` aunque ya esté cancelado, y con las propiedades en otro orden (JSONB). Se documenta en §3.1; no requiere cambio. | — (documentado) |
-| D18 | **Bug:** clave de idempotencia larga provoca 500. | Los errores técnicos no llegan al cliente; una entrada inválida es `400` (§9.1). | `claves_idempotencia.clave` es `VARCHAR(255)` y el caso de uso no valida la longitud: una `Idempotency-Key` de 300 caracteres responde `500 ERROR_INTERNO` (probado). Se propone validar longitud y caracteres y responder `400 DATOS_INVALIDOS`. | E1 · RF-01 y base transversal |
-| D19 | El límite de login es por IP. | ADR-0003: «5 intentos cada 15 minutos». | Cuenta fallos por IP, no por cuenta. Desde una misma IP (por ejemplo, un laboratorio o el script de carga) unos pocos fallos bloquean el login de todos. Decidir si se agrega un contador por email. | E1 · RF-01 y base transversal |
-| D20 | Mensaje de validación en inglés. | Mensajes en español. | Sin `motivo`, la cancelación responde `"Datos inválidos: motivo: Invalid input: expected string, received undefined"` (mensaje por defecto de Zod). Pasa con cualquier campo obligatorio sin mensaje propio. | E1 · RF-01 y base transversal |
-| D21 | Errores del parser fuera del límite global. | — | `express.json()` se ejecuta antes del rate limit global: un JSON mal formado o demasiado grande se rechaza sin contar para el límite y sin cabeceras `RateLimit`. | E1 · RF-01 y base transversal |
-| D22 | El límite global incluye `/health` y `/ready`. | — | El healthcheck de Docker y un monitor externo consumen cuota de la misma IP. Evaluar excluirlos del límite. | E1 · RF-01 y base transversal |
+| D13 | El administrador no crea cuentas del personal. | El administrador crea operadores y administradores (§3, Q7, propuesta). | Solo el seed las crea (ADR-0003 lo admite como estado actual). | Aceptada: las cuentas del personal las crea el seed (§5.1). |
+| D14 | Un único código para dos tipos de 403. | `TRANSICION_INVALIDA` cubre también «el actor no puede ejecutarlo» (§9.1). | El código usa `403 NO_AUTORIZADO` tanto para el rol como para el recurso. `NO_AUTORIZADO` queda para permisos y `TRANSICION_INVALIDA` para el estado. | Aceptada: `NO_AUTORIZADO` para permisos y `TRANSICION_INVALIDA` para estados. |
+| D15 | Dos códigos para 404. | — | Recurso inexistente → `NO_ENCONTRADO`; ruta inexistente → `RECURSO_NO_ENCONTRADO`. Es intencional, pero el cliente debe conocer ambos. | Aceptada: se mantienen los dos códigos. |
+| D16 | Existencia antes que permiso. | La autorización por recurso protege los datos ajenos (I10). | `obtener-viaje`, `cancelar-viaje` y `obtener-perfil-usuario` responden `404` antes de verificar el permiso, así que un tercero puede saber si un UUID existe. El riesgo es bajo (UUID aleatorios), pero conviene decidirlo antes del ataque cruzado. | Riesgo aceptado: los identificadores son UUID v4 (122 bits aleatorios), no se pueden enumerar. |
+| D17 | La respuesta repetida no refleja el estado actual. | La respuesta guardada se devuelve tal cual (§4.13). | Coincide con el modelo, pero el viaje repetido puede mostrar `SOLICITADO` aunque ya esté cancelado, y con las propiedades en otro orden (JSONB). Se documenta en §3.1; no requiere cambio. | Aceptada (documentada en §3.1). |
+| D18 | ~~Clave de idempotencia larga provoca 500.~~ **Resuelta.** | Los errores técnicos no llegan al cliente; una entrada inválida es `400` (§9.1). | `claves_idempotencia.clave` es `VARCHAR(255)` y el caso de uso no valida la longitud: una `Idempotency-Key` de 300 caracteres responde `500 ERROR_INTERNO` (probado). Ahora la longitud se valida antes de llegar a la base. | **Resuelta:** la clave se valida antes de usarla; una de más de 255 caracteres responde `400 DATOS_INVALIDOS`. |
+| D19 | El límite de login es por IP. | ADR-0003: «5 intentos cada 15 minutos». | Cuenta fallos por IP, no por cuenta. Desde una misma IP (por ejemplo, un laboratorio o el script de carga) unos pocos fallos bloquean el login de todos. | Aceptada. Además, como el límite cuenta cada intento al entrar y lo descuenta al responder bien, muchos logins correctos simultáneos desde una IP también reciben 429 (la demo lo evita entrando de a 4). |
+| D20 | ~~Mensaje de validación en inglés.~~ **Resuelta.** | Mensajes en español. | Sin `motivo`, la cancelación responde `"Datos inválidos: motivo: Invalid input: expected string, received undefined"` (mensaje por defecto de Zod). Pasa con cualquier campo obligatorio sin mensaje propio. | **Resuelta:** Zod está configurado en español (`validation.js`). |
+| D21 | Errores del parser fuera del límite global. | — | `express.json()` se ejecuta antes del rate limit global: un JSON mal formado o demasiado grande se rechaza sin contar para el límite y sin cabeceras `RateLimit`. | Aceptada: el parser rechaza antes de llegar a la lógica, sin costo que proteger. |
+| D22 | El límite global incluye `/health` y `/ready`. | — | El healthcheck de Docker y un monitor externo consumen cuota de la misma IP. | Aceptada: el healthcheck de Docker consulta cada 10 s, muy por debajo del límite. |
 | D23 | `GET /viajes/disponibles` sin paginación. | — | Devuelve hasta 50 viajes fijos; el caso de uso admite `limite`, pero la ruta no lo expone. El flujo de ofertas usa `GET /ofertas` con límite de 50 (D2); la ruta legacy conserva el límite fijo. | Resuelta para ofertas en E3 · RF-07 + RF-22 |
 | D24 | ~~Se finaliza sin pasar por `EN_CURSO`.~~ **Resuelta.** | `EN_CURSO` → `FINALIZADO`, con tarifa final calculada sobre el recorrido real; el cobro nace `PENDIENTE` y se ejecuta después (§4.12, §6.1, §7.3). | `POST /viajes/{id}/finalizar` exige `EN_CURSO` y responde `"Solo un viaje en curso puede finalizarse."`; desde `ASIGNADO` o `CHOFER_EN_CAMINO` da `409`. Desde E4 · RF-12 calcula la tarifa final con el recorrido y el tiempo reales, la persiste y cobra ese monto en la misma transacción; el cobro queda `COBRADO`. | Resuelta en E3 (estado) y E4 · RF-12 + RF-13 (monto) |
-| D25 | Finalizar exige clave de idempotencia. | Q8 proponía que avanzar el viaje fuera idempotente solo por su clave natural. | Finalizar exige `Idempotency-Key`, porque además cobra. Se propone adoptarlo en el modelo y en la política de idempotencia (ya está en `docs/politica-de-idempotencia.md`). | E1 · RF-01 y base transversal |
-| D26 | El límite de viajes se evalúa antes que el rol. | — | En `/viajes`, el limitador corre antes de `crearAutorizacionPorRol`: un pasajero que llama a `/aceptar` o `/finalizar` recibe 403, pero consume cupo del límite de viajes de su IP. | E1 · RF-01 y base transversal |
-| D27 | `finalizar` sobre un viaje `SOLICITADO` responde 403. | Un estado que no admite la operación es `TRANSICION_INVALIDA` (§9.1). | Como el viaje no tiene chofer, el caso de uso responde `403 NO_AUTORIZADO` (`"Solo el chofer asignado puede finalizar este viaje."`) en lugar de `409`. | E3 · ofertas y asignación |
+| D25 | Finalizar exige clave de idempotencia. | Q8 proponía que avanzar el viaje fuera idempotente solo por su clave natural. | Finalizar exige `Idempotency-Key`, porque además cobra. Así quedó en `docs/politica-de-idempotencia.md`. | Aceptada: finalizar cobra, por eso exige clave (`docs/politica-de-idempotencia.md`). |
+| D26 | El límite de viajes se evalúa antes que el rol. | — | En `/viajes`, el limitador corre antes de `crearAutorizacionPorRol`: un pasajero que llama a `/aceptar` o `/finalizar` recibe 403, pero consume cupo del límite de viajes de su IP. | Aceptada: el 403 se devuelve igual; solo consume cupo de la propia IP. |
+| D27 | `finalizar` sobre un viaje `SOLICITADO` responde 403. | Un estado que no admite la operación es `TRANSICION_INVALIDA` (§9.1). | Como el viaje no tiene chofer, el caso de uso responde `403 NO_AUTORIZADO` (`"Solo el chofer asignado puede finalizar este viaje."`) en lugar de `409`. | Aceptada: sin chofer asignado nadie puede finalizar, y se informa como falta de permiso. |

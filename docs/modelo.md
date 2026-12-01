@@ -2,14 +2,14 @@
 
 > **Grupo 7 · Programación IV (UTN)** · Tarjeta «E0 · Modelo de dominio y diagrama»
 >
-> **Estado:** propuesta en revisión. Los tres integrantes programan sobre este modelo. Lo que se decida en la revisión se actualiza aquí antes de integrarlo.
+> **Estado:** vigente en la entrega final (2026-12-01). Las decisiones de cada pregunta del modelo están en la sección 11.
 >
 > **Alcance:** variante de **precio dinámico** (un multiplicador por demanda en cada zona). No hay flotas, cupos ni administradores de flota.
 
 **Cómo leer este documento**
 
 - Es **independiente de la tecnología**: no asume un motor de base de datos, un ORM ni un framework web. Todo lo que aquí se llama «restricción», «índice único» o «escritura condicional» se traduce a lo que ofrezca el motor elegido en el ADR de persistencia.
-- Una decisión marcada como **(propuesta)** es una recomendación de este modelo que el equipo puede cambiar en la revisión. Una pregunta que queda para otra tarjeta está en la sección 11.
+- Las preguntas que el modelo dejó para otras tarjetas, y cómo se resolvió cada una, están en la sección 11.
 - Todo valor numérico (plazos, umbrales, tarifas, multiplicadores) es un **«valor inicial a configurar»**. Este documento no fija ninguno. La lista completa está en la sección 11.2.
 - Los atributos se escriben en `camelCase` sin tildes porque son los mismos nombres que aparecen en los diagramas.
 
@@ -84,11 +84,11 @@ Regla general: pasajero y chofer solo ven los registros donde **participan**. Op
 
 | Entidad | Pasajero | Chofer | Operador de soporte | Administrador |
 |---|---|---|---|---|
-| **Usuario** | Registrarse. Ver y editar el propio. | Registrarse. Ver y editar el propio. | Ver datos básicos de los participantes de los viajes que atiende. | Ver todos. Crear operadores y administradores (propuesta). |
+| **Usuario** | Registrarse. Ver y editar el propio. | Registrarse. Ver y editar el propio. | Ver datos básicos de los participantes de los viajes que atiende. | Ver todos. Crear operadores y administradores. |
 | **Chofer** | Ver nombre, vehículo y estado del chofer asignado a su viaje. | Ver su estado. Cambiar su disponibilidad. | Ver. | Ver. Habilitar e inhabilitar (RF-02). |
 | **Vehículo** | Ver el del chofer asignado a su viaje. | Registrar y editar el propio. | Ver. | Ver. |
 | **UbicaciónChofer** (vigente) | Ver la de **su** chofer, solo mientras el viaje está activo (RF-21). | Enviar la propia. Ver el punto de recogida de su viaje activo (ver pregunta abierta Q13). | No. | No. |
-| **UbicaciónChofer** (histórica) | Ver el recorrido de sus propios viajes. | Ver el recorrido de sus propios viajes. | Pendiente de decisión (Q14). | Pendiente de decisión (Q14). |
+| **UbicaciónChofer** (histórica) | Ver el recorrido de sus propios viajes. | Ver el recorrido de sus propios viajes. | No (Q14). | No (Q14). |
 | **ZonaDeDemanda** | Ver la zona de su cotización. | No. | Ver. | Crear, modificar y desactivar (RF-23). |
 | **ReglaDeMultiplicador** | No. Solo ve el multiplicador resultante en su cotización. | No. | Ver (para explicar un precio). | Crear borrador, publicar nueva versión, ver todas (RF-23). |
 | **Tarifa** | No. Solo ve el precio resultante. | No. | Ver. | Crear borrador, publicar nueva versión, ver todas (RF-23). |
@@ -149,7 +149,7 @@ El estado compuesto (inhabilitado, no disponible, disponible u ocupado) **se der
 
 ### 4.3 Vehículo
 
-Relación 0..1 con Chofer (un vehículo registrado por chofer). Conjunto mínimo de datos (propuesta).
+Relación 0..1 con Chofer (un vehículo registrado por chofer). Conjunto mínimo de datos.
 
 | Atributo | Tipo | Obligatorio | Descripción |
 |---|---|---|---|
@@ -212,7 +212,7 @@ Versionada e **inmutable una vez publicada** (I12). Una regla nace como borrador
 | `formula` | Enumeración | Sí | Familia de fórmula. Hoy solo `LINEAL_POR_TRAMOS` (ver §7.1). Permite agregar otras sin cambiar el modelo. |
 | `umbralInferior` | Decimal exacto | Sí | Relación solicitudes/choferes en o por debajo de la cual se aplica el mínimo. |
 | `umbralSuperior` | Decimal exacto | Sí | Relación en o por encima de la cual se aplica el máximo. Debe ser mayor que `umbralInferior`. |
-| `multiplicadorMinimo` | Decimal exacto | Sí | Piso del multiplicador. Debe ser mayor o igual que 1 (propuesta: el precio dinámico solo sube, RF-16). |
+| `multiplicadorMinimo` | Decimal exacto | Sí | Piso del multiplicador. Debe ser mayor o igual que 1 (el precio dinámico solo sube, RF-16). |
 | `multiplicadorMaximo` | Decimal exacto | Sí | Techo del multiplicador. Debe ser mayor o igual que el mínimo. |
 | `escalaMultiplicador` | Entero | Sí | Cantidad de decimales con que se redondea el multiplicador. |
 | `vigenteDesde` | Instante | No | Fecha desde la que se aplica. Obligatoria al publicar y no puede ser anterior al instante de publicación. |
@@ -225,7 +225,7 @@ Versionada e **inmutable una vez publicada** (I12). Una regla nace como borrador
 
 ### 4.7 Tarifa
 
-Mismo ciclo de vida que la regla: versionada e inmutable una vez publicada (I12). Global para todas las zonas (propuesta; tarifas por zona o por tipo de vehículo quedan fuera de alcance).
+Mismo ciclo de vida que la regla: versionada e inmutable una vez publicada (I12). Global para todas las zonas; tarifas por zona o por tipo de vehículo quedan fuera de alcance.
 
 | Atributo | Tipo | Obligatorio | Descripción |
 |---|---|---|---|
@@ -267,7 +267,7 @@ Una **foto inmutable**. Todos los atributos se fijan al crearla; **solo cambia `
 | `id` | Identificador | Sí | Identidad. |
 | `pasajeroId` | Identificador | Sí | Pasajero que cotizó. Solo él puede confirmarla. |
 | `origen` | Punto geográfico | Sí | Debe pertenecer a una zona activa. |
-| `destino` | Punto geográfico | Sí | Debe ser distinto del origen (propuesta: distancia estimada mayor que 0). |
+| `destino` | Punto geográfico | Sí | Debe ser distinto del origen (distancia estimada mayor que 0). |
 | `distanciaEstimadaM` | Entero | Sí | Distancia estimada en metros. La calcula el servidor. |
 | `tiempoEstimadoS` | Entero | Sí | Tiempo estimado en segundos. La calcula el servidor. |
 | `zonaId` | Identificador | Sí | Zona del origen. |
@@ -389,14 +389,14 @@ Regla para todas: **toda transición que no esté en la tabla se rechaza** (RF-0
 | `SOLICITADO` | Aceptar oferta | Chofer destinatario | `ASIGNADO` | Oferta `PENDIENTE` y `ahora` menor que `venceEn`. Chofer habilitado, disponible y libre. Efectos: `choferId` fijado; oferta `ACEPTADA`; las demás ofertas del viaje `ANULADA`; chofer ocupado (`viajeActivoId`). |
 | `SOLICITADO` | Agotar candidatos | Sistema | `SIN_CHOFERES_DISPONIBLES` | No quedan choferes elegibles sin oferta previa y ninguna oferta `PENDIENTE`, o se cumplió el plazo total de búsqueda («valor inicial a configurar»). Efecto: ofertas `PENDIENTE` pasan a `ANULADA`. |
 | `SOLICITADO` | Cancelar | Pasajero dueño | `CANCELADO_POR_PASAJERO` | Motivo informado. Efecto: ofertas `PENDIENTE` pasan a `ANULADA`. |
-| `SOLICITADO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` *(propuesta)* | Motivo informado. Mismo efecto sobre las ofertas. |
+| `SOLICITADO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` | Motivo informado. Mismo efecto sobre las ofertas. |
 | `ASIGNADO` | Salir hacia el origen | Chofer asignado | `CHOFER_EN_CAMINO` | — |
 | `ASIGNADO`, `CHOFER_EN_CAMINO` | Cancelar | Pasajero dueño | `CANCELADO_POR_PASAJERO` | Motivo informado. Efecto: chofer liberado. |
 | `ASIGNADO`, `CHOFER_EN_CAMINO` | Cancelar | Chofer asignado | `CANCELADO_POR_CHOFER` | Motivo informado. Efecto: chofer liberado. El pasajero deberá cotizar de nuevo. |
-| `ASIGNADO`, `CHOFER_EN_CAMINO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` *(propuesta)* | Motivo informado. Efecto: chofer liberado. |
+| `ASIGNADO`, `CHOFER_EN_CAMINO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` | Motivo informado. Efecto: chofer liberado. |
 | `CHOFER_EN_CAMINO` | Iniciar el viaje | Chofer asignado | `EN_CURSO` | Fija `iniciadoEn`. |
 | `EN_CURSO` | Finalizar | Chofer asignado | `FINALIZADO` | Calcula `distanciaRealM`, `tiempoRealS` y `tarifaFinal` (§7.3). Efectos: chofer liberado; `CobroSimulado` creado en `PENDIENTE`. |
-| `EN_CURSO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` *(propuesta)* | Motivo informado. Efecto: chofer liberado. No se genera cobro. |
+| `EN_CURSO` | Cancelar | Operador de soporte | `CANCELADO_POR_SOPORTE` | Motivo informado. Efecto: chofer liberado. No se genera cobro. |
 
 **Estados terminales** (desde ellos no sale ninguna transición): `FINALIZADO`, `CANCELADO_POR_PASAJERO`, `CANCELADO_POR_CHOFER`, `CANCELADO_POR_SOPORTE` y `SIN_CHOFERES_DISPONIBLES`.
 
@@ -414,8 +414,8 @@ Regla para todas: **toda transición que no esté en la tabla se rechaza** (RF-0
 
 Decisiones de este modelo, a confirmar en la revisión:
 
-- **`CANCELADO_POR_SOPORTE` (propuesta).** RF-09 lista ocho estados, pero RF-15 permite que el operador cancele un viaje, y ninguno de los ocho dice «cancelado por soporte». Se agrega un estado terminal en lugar de forzar el cancelado a «por pasajero» o «por chofer», que falsearía el autor. Si el equipo prefiere no agregarlo, hay que decidir con qué estado cierra la cancelación de soporte (Q10).
-- El pasajero **no puede cancelar** un viaje `EN_CURSO` (propuesta). Solo soporte puede.
+- **`CANCELADO_POR_SOPORTE`.** RF-09 lista ocho estados, pero RF-15 permite que el operador cancele un viaje, y ninguno de los ocho dice «cancelado por soporte». Se agrega un estado terminal en lugar de forzar el cancelado a «por pasajero» o «por chofer», que falsearía el autor. Si el equipo prefiere no agregarlo, hay que decidir con qué estado cierra la cancelación de soporte (Q10).
+- El pasajero **no puede cancelar** un viaje `EN_CURSO`. Solo soporte puede.
 - Un viaje cancelado por el chofer o sin choferes **no se reabre**: el pasajero cotiza y confirma de nuevo.
 - Los viajes cancelados o sin choferes **no generan cobro**. Un cargo por cancelación queda fuera de alcance.
 
@@ -465,7 +465,7 @@ Un chofer tiene dos estados independientes: **habilitado** (lo decide el adminis
 
 | Estado origen | Evento | Actor | Estado destino | Condición y efectos |
 |---|---|---|---|---|
-| `INHABILITADO` | Habilitar | Administrador | `NO_DISPONIBLE` | Tiene un vehículo registrado (propuesta, Q11). |
+| `INHABILITADO` | Habilitar | Administrador | `NO_DISPONIBLE` | Tiene un vehículo registrado (Q11). |
 | `NO_DISPONIBLE` | Declararse disponible | Chofer | `DISPONIBLE` | Está habilitado. |
 | `DISPONIBLE` | Declararse no disponible | Chofer | `NO_DISPONIBLE` | — |
 | `DISPONIBLE` | Aceptar oferta (asignación) | Chofer | `OCUPADO` | Sigue habilitado, disponible y libre al momento de aceptar. Se hace de forma atómica con la asignación del viaje (§9.2). |
@@ -659,7 +659,7 @@ Dos operaciones concurrentes sobre la misma fila **se serializan**: la segunda e
 
 Los perdedores de una carrera reciben siempre uno de estos rechazos **claros**. Un error técnico (por ejemplo, un bloqueo mutuo o un tiempo de espera agotado) **no debe llegar al cliente**: se reintenta internamente.
 
-**Orden de bloqueo global (propuesta; lo cierra el «ADR de asignación y cancelación»).** Para evitar interbloqueos, toda operación que necesite varios recursos los toma **siempre en este orden**, y nunca pide uno de rango menor teniendo uno de rango mayor:
+**Orden de bloqueo global (ADR-0004).** Para evitar interbloqueos, toda operación que necesite varios recursos los toma **siempre en este orden**, y nunca pide uno de rango menor teniendo uno de rango mayor:
 
 | Rango | Recurso | Operaciones que lo toman |
 |---|---|---|
@@ -698,7 +698,7 @@ Reglas adicionales:
 - Ofertas de V que sigan `PENDIENTE` después de la asignación.
 - Un error técnico (bloqueo mutuo, tiempo de espera) como respuesta a un perdedor.
 
-**Recurso que se bloquea o condición atómica (propuesta).** Se serializa por la **fila del Viaje**. Toda la aceptación es una sola operación atómica que, en el orden del §9.1, hace:
+**Recurso que se bloquea o condición atómica.** Se serializa por la **fila del Viaje**. Toda la aceptación es una sola operación atómica que, en el orden del §9.1, hace:
 
 ```text
 1. ACTUALIZAR Viaje  CAMBIAR estado = ASIGNADO, choferId = :c, asignadoEn = :ahora
@@ -731,7 +731,7 @@ Si algún paso falla, **se deshace toda la operación**, incluido el paso 1. Los
 - Un viaje `ASIGNADO` a C cuando C quedó ocupado con el otro.
 - Un viaje que quede en un estado intermedio (por ejemplo, `ASIGNADO` sin que C esté ocupado) por haber perdido la segunda parte de la operación.
 
-**Recurso que se bloquea o condición atómica (propuesta).** Cada aceptación bloquea **su** viaje (rango 3) y después **al chofer** (rango 5). Las dos pelean por la fila del Chofer; la condición `viajeActivoId es nulo` del paso 4 (§9.2) deja pasar a una sola. La que pierde **deshace su operación completa**, de modo que su viaje queda intacto. No hay interbloqueo: ambas toman los recursos en el mismo orden.
+**Recurso que se bloquea o condición atómica.** Cada aceptación bloquea **su** viaje (rango 3) y después **al chofer** (rango 5). Las dos pelean por la fila del Chofer; la condición `viajeActivoId es nulo` del paso 4 (§9.2) deja pasar a una sola. La que pierde **deshace su operación completa**, de modo que su viaje queda intacto. No hay interbloqueo: ambas toman los recursos en el mismo orden.
 
 Una optimización posible (no necesaria para la corrección): al ocupar a C, una operación posterior anula las otras ofertas pendientes de C para que sus viajes sigan sin esperar el vencimiento. Y la búsqueda puede evitar ofrecer un viaje a un chofer que ya tiene una oferta pendiente, lo que reduce las colisiones pero no reemplaza la garantía atómica.
 
@@ -759,7 +759,7 @@ Una optimización posible (no necesaria para la corrección): al ocupar a C, una
 
 **Variante: dos cancelaciones simultáneas** (pasajero y soporte, o pasajero y chofer en `ASIGNADO`). Gana una; la otra recibe `TRANSICION_INVALIDA`. El chofer se libera una sola vez y queda registrado un solo autor.
 
-**Recurso que se bloquea o condición atómica (propuesta).** Ambas operaciones empiezan por la **fila del Viaje** (rango 3). La cancelación hace, en orden:
+**Recurso que se bloquea o condición atómica.** Ambas operaciones empiezan por la **fila del Viaje** (rango 3). La cancelación hace, en orden:
 
 ```text
 1. ACTUALIZAR Viaje CAMBIAR estado = CANCELADO_*, canceladoPorId = :u,
@@ -828,7 +828,7 @@ ampliar el rango de bloqueo.
 - Un importe enviado por el cliente que influya en el viaje.
 - Que la confirmación espere o falle por culpa del recálculo.
 
-**Recurso que se bloquea o condición atómica (propuesta).** La carrera **se disuelve por diseño**: la cotización es una foto y la confirmación **no lee** el multiplicador vigente de la zona. Solo lee y modifica la fila de la cotización, mientras el recálculo solo **agrega** una fila en `MultiplicadorDeZona` o publica una versión nueva. No comparten ningún recurso, así que no hay nada que sincronizar ni bloquear. El mecanismo atómico es:
+**Recurso que se bloquea o condición atómica.** La carrera **se disuelve por diseño**: la cotización es una foto y la confirmación **no lee** el multiplicador vigente de la zona. Solo lee y modifica la fila de la cotización, mientras el recálculo solo **agrega** una fila en `MultiplicadorDeZona` o publica una versión nueva. No comparten ningún recurso, así que no hay nada que sincronizar ni bloquear. El mecanismo atómico es:
 
 ```text
 una sola operación atómica:
@@ -868,7 +868,7 @@ El índice único sobre `Viaje.cotizacionId` es la segunda línea de defensa. El
 - Un rechazo del caso (d) que modifique algo, o que ejecute la operación igual.
 - Una clave que se guarde sin que la operación se haya aplicado (o al revés).
 
-**Recurso que se bloquea o condición atómica (propuesta).** Primero el rango 1: el registro de (`alcance`, `clave`) es **único**, y vive en la misma operación atómica que el efecto (§9.6). Una segunda solicitud con la misma clave espera a que la primera termine y, al reintentar, encuentra la clave ya guardada: compara `hashContenido` y devuelve lo guardado, o rechaza si difiere. Con claves distintas, se resuelve en el rango 2: la escritura condicional sobre `estado = VIGENTE` deja pasar a una sola, y `Viaje.cotizacionId` único es el respaldo.
+**Recurso que se bloquea o condición atómica.** Primero el rango 1: el registro de (`alcance`, `clave`) es **único**, y vive en la misma operación atómica que el efecto (§9.6). Una segunda solicitud con la misma clave espera a que la primera termine y, al reintentar, encuentra la clave ya guardada: compara `hashContenido` y devuelve lo guardado, o rechaza si difiere. Con claves distintas, se resuelve en el rango 2: la escritura condicional sobre `estado = VIGENTE` deja pasar a una sola, y `Viaje.cotizacionId` único es el respaldo.
 
 **Test.** `doble-confirmacion-misma-cotizacion` (RF-05). Cubre los casos (a), (b), (c) y (d) con al menos 10 solicitudes simultáneas en cada uno de los simultáneos (cantidad: «valor inicial a configurar»). Verifica que existe exactamente un viaje, el estado de la cotización, las respuestas recibidas y el verificador.
 
@@ -891,7 +891,7 @@ El índice único sobre `Viaje.cotizacionId` es la segunda línea de defensa. El
 - Un cobro de un viaje que no está `FINALIZADO`.
 - Un viaje `FINALIZADO` sin cobro registrado.
 
-**Recurso que se bloquea o condición atómica (propuesta).** Finalizar es una operación atómica: Viaje (rango 3), Chofer (rango 5) y alta de CobroSimulado (rango 6). El `CobroSimulado` se crea en `PENDIENTE` **en la misma operación** que pasa el viaje a `FINALIZADO`, y `CobroSimulado.viajeId` es único. La ejecución de la simulación ocurre **después** y es una escritura condicional `PENDIENTE` a `COBRADO`: solo quien gana esa escritura ejecuta la simulación. El cobro tiene su clave natural (`viajeId`), así que no depende de una clave que envíe el cliente; la política exacta se cierra en «Política de idempotencia».
+**Recurso que se bloquea o condición atómica.** Finalizar es una operación atómica: Viaje (rango 3), Chofer (rango 5) y alta de CobroSimulado (rango 6). El `CobroSimulado` se crea en `PENDIENTE` **en la misma operación** que pasa el viaje a `FINALIZADO`, y `CobroSimulado.viajeId` es único. La ejecución de la simulación ocurre **después** y es una escritura condicional `PENDIENTE` a `COBRADO`: solo quien gana esa escritura ejecuta la simulación. El cobro tiene su clave natural (`viajeId`), así que no depende de una clave que envíe el cliente; la política exacta se cierra en «Política de idempotencia».
 
 **Test.** `reintento-de-cobro-simulado` (RF-13). Finaliza un viaje y lo reintenta varias veces, secuencial y simultáneamente; simula la caída entre registrar y ejecutar; cuenta las ejecuciones del simulador (debe ser una) y los cobros del viaje (debe ser uno); verifica `monto` y el verificador.
 
@@ -1151,48 +1151,46 @@ sequenceDiagram
 
 ---
 
-## 11. Preguntas abiertas
+## 11. Decisiones tomadas
 
-### 11.1 Decisiones que este modelo deja para otras tarjetas
+### 11.1 Cómo se resolvió cada pregunta del modelo
 
-| # | Pregunta | Qué propone este modelo mientras tanto | Tarjeta que la resuelve |
-|---|---|---|---|
-| Q1 | Motor de base de datos y ORM. | Ninguno. Todo se expresa con restricciones únicas, escrituras condicionales y operaciones atómicas. | E0 · ADR de módulos y persistencia |
-| Q2 | Mecanismo geográfico: criterio de pertenencia a zona, búsqueda de choferes cercanos, qué pasa con un origen fuera de toda zona. | `zonaDe(punto)` devuelve una zona activa o ninguna. Sin zona, se rechaza la cotización (`FUERA_DE_COBERTURA`). | E3 · ADR de búsqueda geográfica y RF-06 |
-| Q3 | Cómo se cuentan las **solicitudes** y los **choferes disponibles** por zona, y en qué ventana de tiempo. Si el multiplicador se recalcula periódicamente o al cotizar. | La cotización guarda los dos números usados, así que el cálculo se reproduce sin saber cómo se contó. | E2 · ADR de precio dinámico y cotización, y RF-16 |
-| Q4 | Cuánto dura una cotización. Si el estado `VENCIDA` se persiste con un proceso o solo se evalúa al leer. | El estado efectivo se calcula siempre con `ahora`. | E2 · ADR de precio dinámico y cotización |
-| Q5 | Cuánto dura una oferta. Si se ofrece a un chofer por vez o a varios en paralelo. Plazo total de búsqueda antes de `SIN_CHOFERES_DISPONIBLES`. | **Resuelta en E3:** una oferta `PENDIENTE` por vez; `OFERTA_VIGENCIA_MS` 30 s, `OFERTA_BUSQUEDA_TOTAL_MS` 120 s y barrido cada 5 s (§6.2, §9.5). | E3 · RF-07 + RF-22 |
-| Q6 | Orden de bloqueo global, nivel de aislamiento y mecanismo atómico definitivo (bloqueo de fila o escritura condicional). | El orden y las escrituras condicionales de la sección 9.1. | E3 · ADR de asignación y cancelación |
-| Q7 | Autenticación (JWT o sesiones), algoritmo de hash, y quién crea las cuentas de operador y administrador. | `credencial` es un hash. Las cuentas de operador y administrador las crea un administrador. | E0 · ADR de autenticación y permisos |
-| Q8 | Política de idempotencia: qué operaciones **exigen** clave, cuánto se recuerda, cómo se maneja un efecto fuera de la operación atómica. | Exigir clave al confirmar una cotización. Aceptar, cancelar y cobrar son idempotentes por su clave natural. | E1 · Política de idempotencia |
-| Q9 | Qué hacer si faltan puntos para reconstruir el recorrido real, y si «máximo permitido» (RF-12) es solo un tope de precio o también de distancia. | Sin puntos suficientes, usar la distancia estimada. El máximo es un tope de **precio**. **Implementado en E4 · RF-12.** | E4 · RF-12 y RF-20 |
-| Q10 | Con qué estado cierra la cancelación del operador de soporte, y si el pasajero puede cancelar un viaje `EN_CURSO`. | Estado nuevo `CANCELADO_POR_SOPORTE`. El pasajero no puede cancelar en curso. | E3 · RF-09 y E5 · RF-15 |
-| Q11 | Si habilitar a un chofer exige tener un vehículo registrado. | Sí, lo exige. | E2 · RF-02 |
-| Q12 | Qué pasa si se inhabilita a un chofer con un viaje activo. | Se permite; el viaje continúa y el chofer queda `INHABILITADO` al terminar. Alternativa: rechazar la inhabilitación mientras esté ocupado. | E2 · RF-02 |
-| Q13 | Si existe una ubicación **en vivo del pasajero** (RF-21 menciona que el chofer asignado la ve). | Este modelo solo registra el **origen** como punto de recogida. Si hace falta posición en vivo, se agrega una entidad análoga a UbicaciónChofer. **Resuelta (ADR-0009): sin ubicación en vivo del pasajero.** | E4 · RF-21 y E4 · Decisión de tiempo real |
-| Q14 | Si soporte o el administrador pueden ver el recorrido histórico de un viaje. Retención y agregación de ubicaciones históricas. | **Resuelta (ADR-0009):** solo los participantes lo ven; filtro de 20 m y retención de 90 días. | E4 · RF-20 y RF-21 |
-| Q15 | Fuente del reloj cuando hay más de una instancia del servidor. | Un reloj común, por ejemplo el de la base. | E3 · ADR de asignación y cancelación |
-| Q16 | Mecanismo de tiempo real (WebSocket o SSE) para RF-11. | No afecta al modelo: consume las transiciones de la sección 6. | E4 · Decisión de tiempo real |
-| Q17 | Cómo se estima la distancia y el tiempo de una cotización (puerto `EstimadorDeRecorrido`). | Lo calcula siempre el servidor. | E2 · ADR de precio dinámico y cotización |
-| Q18 | Criterio de la tarifa final (opciones A, B y C del §7.3). | Opción A. **Implementada en E4 · RF-12 (ADR-0010).** | E4 · RF-12 |
-| Q19 | Mapeo de motivos de rechazo a respuestas de la API, y tabla de permisos por endpoint. | Los motivos lógicos del §9.1. | E0 · Contrato de API y permisos, y E1 · Errores y trazabilidad |
-
-### 11.2 Valores a configurar
-
-Todos son **«valor inicial a configurar»**: este documento no fija ninguno.
-
-| Valor | Qué controla | Tarjeta |
+| # | Pregunta | Decisión |
 |---|---|---|
-| Vigencia de la cotización | Plazo para confirmar. | E2 · ADR de precio dinámico y cotización |
-| Plazo de la oferta | Tiempo para aceptar. | E3 · RF-07 |
-| Cantidad de ofertas pendientes por viaje | Una por vez o varias. | E3 · ADR de asignación y cancelación |
-| Plazo total de búsqueda | Cuándo un viaje pasa a `SIN_CHOFERES_DISPONIBLES`. | E3 · RF-22 |
-| Umbrales, multiplicador mínimo y máximo, escala del multiplicador | Regla de multiplicador. | E2 · RF-16 y E1 · RF-23 |
-| Base, importe por km, importe por minuto, precio máximo | Tarifa. | E1 · RF-23 |
-| Período de recálculo y ventana de conteo | Frescura de la demanda. | E2 · ADR de precio dinámico y cotización |
-| Antigüedad máxima de la ubicación vigente | Cuándo un chofer deja de ser elegible. | E2 · RF-03 y E3 · RF-06 |
-| Radio de búsqueda y cantidad máxima de candidatos | Búsqueda de choferes. | E3 · RF-06 |
-| Retención de ubicaciones históricas | Cuánto tiempo y con qué detalle se guardan. | E4 · RF-20 |
-| Vigencia de la clave de idempotencia | Cuánto se recuerda una clave. | E1 · Política de idempotencia |
-| Moneda y unidad menor | Moneda única del sistema. | E1 · RF-23 |
-| Repeticiones de los tests de carrera | Cuántas veces se corre cada uno. | E3 · RF-08 |
+| Q1 | Motor de base de datos y ORM. | PostgreSQL con SQL parametrizado, sin ORM (ADR-0002). |
+| Q2 | Mecanismo geográfico, pertenencia a zona y origen fuera de toda zona. | PostGIS con índice GiST (ADR-0006). Un origen fuera de toda zona activa se rechaza con `422 FUERA_DE_COBERTURA`. |
+| Q3 | Cómo se cuentan solicitudes y choferes disponibles, y cuándo se calcula el multiplicador. | Al cotizar: viajes activos pedidos en la zona dentro de `DEMANDA_VENTANA_MS` (5 min) y choferes elegibles con ubicación vigente dentro de la zona. La cotización guarda los dos números (ADR-0005). |
+| Q4 | Cuánto dura una cotización y cómo se vence. | `COTIZACION_VIGENCIA_MS`, 5 min. El estado efectivo se calcula con la hora del servidor al leer o confirmar. |
+| Q5 | Duración de la oferta, una o varias a la vez y plazo total. | Una oferta `PENDIENTE` por vez; 30 s cada una, 120 s de búsqueda total y un barrido cada 5 s (§6.2, §9.5). |
+| Q6 | Orden de bloqueo y mecanismo atómico. | Bloqueo de fila (`SELECT … FOR UPDATE`) en orden viaje → oferta → chofer (ADR-0004). |
+| Q7 | Autenticación, hash y alta de cuentas del personal. | JWT HS256 y bcrypt (ADR-0003). Las cuentas de soporte y administración las crea el seed: no hay endpoint. |
+| Q8 | Qué operaciones exigen clave de idempotencia. | Crear un viaje, confirmar una cotización y finalizar (que cobra). La clave se recuerda 24 h (`docs/politica-de-idempotencia.md`). |
+| Q9 | Recorrido incompleto y «máximo permitido» de RF-12. | Sin puntos suficientes se usa la distancia estimada. El máximo es un tope de precio (ADR-0010). |
+| Q10 | Cancelación por soporte y cancelación del pasajero en curso. | Estado `CANCELADO_POR_SOPORTE`, también desde `EN_CURSO`. El pasajero no puede cancelar un viaje en curso. |
+| Q11 | Si habilitar exige vehículo. | Sí: sin vehículo responde `409 CHOFER_SIN_VEHICULO`. |
+| Q12 | Inhabilitar a un chofer con un viaje activo. | Se permite: el chofer deja de estar disponible y el viaje en curso termina normalmente. |
+| Q13 | Ubicación en vivo del pasajero. | No existe: el chofer ve el origen como punto de recogida (ADR-0009). |
+| Q14 | Quién ve el recorrido y cómo se retiene. | Solo los participantes. Se descartan puntos a menos de 20 m y se borran a los 90 días de cerrado el viaje (ADR-0009). |
+| Q15 | Fuente del reloj. | El sistema corre en una sola instancia y usa el reloj del servidor de Node. Con varias instancias habría que tomar el de la base. |
+| Q16 | Tiempo real: WebSocket o SSE. | Server-Sent Events (ADR-0009). |
+| Q17 | Estimación de distancia y tiempo de una cotización. | Distancia en línea recta (Haversine) y tiempo a `VELOCIDAD_ESTIMADA_KMH` (30 km/h), calculados en el servidor. |
+| Q18 | Criterio de la tarifa final. | Opción A: el menor entre el precio del recorrido real y el precio fijado (ADR-0010). |
+| Q19 | Errores de la API y permisos por endpoint. | `docs/api.md` §2 y §6. |
+
+### 11.2 Valores configurados
+
+Todos se cambian por variable de entorno (`src/infrastructure/config/env.js`).
+Los de tarifa y regla los publica el administrador.
+
+| Valor | Variable | Valor por defecto |
+|---|---|---|
+| Vigencia de la cotización | `COTIZACION_VIGENCIA_MS` | 5 min |
+| Plazo de la oferta | `OFERTA_VIGENCIA_MS` | 30 s |
+| Plazo total de búsqueda | `OFERTA_BUSQUEDA_TOTAL_MS` | 120 s |
+| Ventana de conteo de la demanda | `DEMANDA_VENTANA_MS` | 5 min |
+| Antigüedad máxima de la ubicación vigente | `UBICACION_VIGENCIA_MS` | 60 s |
+| Radio de búsqueda y cantidad de candidatos | `BUSQUEDA_RADIO_M`, `BUSQUEDA_MAX_CANDIDATOS` | 5 km y 10 |
+| Distancia mínima entre puntos del recorrido | `RECORRIDO_DISTANCIA_MINIMA_M` | 20 m |
+| Retención del recorrido | `RECORRIDO_RETENCION_DIAS` | 90 días |
+| Vigencia de la clave de idempotencia | `IDEMPOTENCIA_TTL_MS` | 24 h |
+| Moneda | — | Pesos argentinos; los montos viajan en centavos. |
