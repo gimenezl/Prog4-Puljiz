@@ -36,6 +36,10 @@ ALLOWED_HOSTS = [
 # (falla cerrado). Se define con la variable de entorno REPORTES_SERVICE_TOKEN.
 REPORTES_SERVICE_TOKEN = os.environ.get('REPORTES_SERVICE_TOKEN', '')
 
+# API de Node, de donde se piden los viajes, y tiempo máximo de espera en segundos.
+REPORTES_NODE_URL = os.environ.get('REPORTES_NODE_URL', 'http://localhost:3000')
+REPORTES_NODE_TIMEOUT_S = float(os.environ.get('REPORTES_NODE_TIMEOUT_S', '3'))
+
 # Application definition
 
 INSTALLED_APPS = [
