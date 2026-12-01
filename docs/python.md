@@ -271,3 +271,29 @@ Cuerpo (JSON):
   `simulado` (cada uno con `recaudacionCentavos` y `multiplicadorPromedio`) y
   `diferenciaCentavos` (simulado menos real).
 - Datos inválidos responden 400, zona inexistente 404 y Node caído 503.
+
+### 9.4 Auditoría de precios
+
+`GET /auditoria/precios?zonaId=...&desde=...&hasta=...`
+
+Revisa los viajes finalizados de una zona y señala los que tienen datos de precio
+sospechosos, para que alguien los mire. Solo informa: no corrige ni guarda nada.
+
+Pide los viajes a Node y marca estas anomalías (un viaje puede tener más de una):
+
+| Tipo | Cuándo aparece |
+|------|----------------|
+| `MULTIPLICADOR_FUERA_DE_RANGO` | el multiplicador está por debajo del mínimo o por encima del máximo |
+| `TARIFA_NO_POSITIVA` | la tarifa final es 0 o negativa |
+| `DURACION_NO_POSITIVA` | la duración es 0 o negativa |
+| `DATO_INVALIDO` | faltan datos del viaje o no tienen el formato esperado |
+
+Los límites del multiplicador se configuran con `REPORTES_MULTIPLICADOR_MIN` y
+`REPORTES_MULTIPLICADOR_MAX` (por defecto 1.00 y 2.00, los de la configuración
+inicial de Node). El servicio no lee la regla vigente en Node: si el administrador
+cambia los límites allá, hay que ajustar estas dos variables.
+
+La respuesta trae `limitesMultiplicador`, `viajesRevisados`, `viajesConAnomalias`,
+un `resumen` con la cantidad por tipo y la lista `anomalias`, donde cada elemento
+tiene `viajeId`, `tipo` y `detalle`. Sin `zonaId` o con fechas inválidas responde
+400, zona inexistente 404 y Node caído 503.
