@@ -1,5 +1,11 @@
+import { z } from 'zod';
+
 import { ErrorDeDominio } from '../../../../domain/errors/error-de-dominio.js';
 import { esquemaId as esquemaIdSeguro } from './schemas/auth.schemas.js';
+
+// Los mensajes por defecto de Zod salen en inglés («Invalid input: expected
+// string…»). La API responde en español en todos los casos.
+z.config(z.locales.es());
 
 function describirIssue(issue) {
   if (issue.code === 'unrecognized_keys') {

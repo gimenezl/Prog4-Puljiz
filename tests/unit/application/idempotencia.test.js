@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canonicalizar, huellaContenido } from '../../../src/application/services/idempotencia.js';
+import {
+  canonicalizar,
+  huellaContenido,
+  validarClaveIdempotencia,
+} from '../../../src/application/services/idempotencia.js';
+
+test('la clave de idempotencia es obligatoria y tiene como máximo 255 caracteres', () => {
+  for (const clave of [undefined, '', '   ']) {
+    assert.throws(
+      () => validarClaveIdempotencia(clave, 'Falta la clave.'),
+      (error) => error.codigo === 'CLAVE_DE_IDEMPOTENCIA_REQUERIDA',
+    );
+  }
+
+  // Antes una clave de 300 caracteres llegaba a VARCHAR(255) y respondía 500.
+  assert.throws(
+    () => validarClaveIdempotencia('x'.repeat(256), 'Falta la clave.'),
+    (error) => error.codigo === 'DATOS_INVALIDOS',
+  );
+  assert.doesNotThrow(() => validarClaveIdempotencia('x'.repeat(255), 'Falta la clave.'));
+});
 
 test('el orden de las propiedades no cambia la huella', () => {
   const a = { origen: { lat: 1, lng: 2 }, destino: { lat: 3, lng: 4 } };

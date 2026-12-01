@@ -2,7 +2,7 @@ import { ErrorDeDominio } from '../../../domain/errors/error-de-dominio.js';
 import { Viaje } from '../../../domain/entities/viaje.js';
 import { calcularPrecioBase } from '../../../domain/services/precio-base.js';
 import { PuntoGeografico } from '../../../domain/value-objects/punto-geografico.js';
-import { huellaContenido } from '../../services/idempotencia.js';
+import { huellaContenido, validarClaveIdempotencia } from '../../services/idempotencia.js';
 
 class ConflictoDeIdempotencia extends Error {}
 
@@ -34,12 +34,10 @@ export function crearCrearViaje({
   ttlIdempotenciaMs = 24 * 60 * 60_000,
 }) {
   return async function crearViaje({ pasajeroId, origen, destino, claveIdempotencia }) {
-    if (typeof claveIdempotencia !== 'string' || claveIdempotencia.trim().length === 0) {
-      throw new ErrorDeDominio(
-        'CLAVE_DE_IDEMPOTENCIA_REQUERIDA',
-        'La cabecera Idempotency-Key es obligatoria para crear un viaje.',
-      );
-    }
+    validarClaveIdempotencia(
+      claveIdempotencia,
+      'La cabecera Idempotency-Key es obligatoria para crear un viaje.',
+    );
 
     const origenVO = new PuntoGeografico(origen);
     const destinoVO = new PuntoGeografico(destino);
