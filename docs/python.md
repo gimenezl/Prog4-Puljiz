@@ -241,3 +241,34 @@ franja trae `hora`, `viajesFinalizados`, `sumaTarifasCentavos` y
 en el campo `zonaHoraria` de la respuesta. Las fechas llevan zona horaria (`Z` o
 `±hh:mm`); un rango inválido responde 400, una zona inexistente 404 y Node caído
 503.
+
+### 9.3 Simulador de reglas del multiplicador
+
+`POST /simulaciones/regla-multiplicador`
+
+Responde "¿cuánto se habría recaudado si el multiplicador hubiera tenido este
+piso y este tope?" sobre viajes reales. No guarda nada. No repite el simulador de
+Node (que reproduce la demanda para recalcular el multiplicador): acá el
+multiplicador de cada viaje ya está fijado y solo se limita al rango pedido.
+
+Cuerpo (JSON):
+
+```json
+{
+  "zonaId": "zona-centro",
+  "desde": "2026-11-01T00:00:00Z",
+  "hasta": "2026-11-08T00:00:00Z",
+  "piso": 1.0,
+  "tope": 2.0
+}
+```
+
+- `piso` y `tope` son opcionales, pero hay que indicar al menos uno. Tienen que ser
+  mayores que 0 y como máximo 10, y el piso no puede superar al tope.
+- Pide a Node los viajes finalizados de la zona. La tarifa base de cada viaje se
+  deduce como `tarifa / multiplicador`; la tarifa simulada es la base por el
+  multiplicador limitado, redondeada al centavo.
+- La respuesta trae `viajes`, `viajesAfectados` (los que cambian), `real` y
+  `simulado` (cada uno con `recaudacionCentavos` y `multiplicadorPromedio`) y
+  `diferenciaCentavos` (simulado menos real).
+- Datos inválidos responden 400, zona inexistente 404 y Node caído 503.

@@ -1,3 +1,4 @@
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -11,11 +12,12 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from app.analisis import calcular_demanda_por_hora
+from app.simulador import simular_regla
 
 from .cliente_node import crear_cliente_node
 from .errores import DatosInvalidos, error
 from .models import Reporte
-from .rangos import leer_rango
+from .rangos import leer_fecha, leer_rango
 from .servicio_reportes import actualizar_reporte
 
 
@@ -141,3 +143,70 @@ def ranking(request):
         for posicion, reporte in enumerate(reportes, start=1)
     ]
     return Response({"orden": orden, "zonas": zonas})
+
+
+MULTIPLICADOR_MAXIMO = Decimal("10")
+
+
+def leer_multiplicador(cuerpo, nombre):
+    """Lee piso o tope del cuerpo: un número entre 0 (sin incluir) y 10, o None si falta."""
+    valor = cuerpo.get(nombre)
+    if valor is None:
+        return None
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, str)):
+        raise DatosInvalidos(f"{nombre} tiene que ser un número.")
+    try:
+        numero = Decimal(str(valor))
+    except InvalidOperation:
+        raise DatosInvalidos(f"{nombre} tiene que ser un número.")
+    if not numero.is_finite() or numero <= 0 or numero > MULTIPLICADOR_MAXIMO:
+        raise DatosInvalidos(f"{nombre} tiene que ser mayor que 0 y como máximo {MULTIPLICADOR_MAXIMO}.")
+    return numero
+
+
+@api_view(["POST"])
+def simular(request):
+    """POST /simulaciones/regla-multiplicador
+
+    Cuerpo: {"zonaId", "desde", "hasta", "piso"?, "tope"?}. Pide a Node los
+    viajes finalizados de la zona y calcula cuánto se habría recaudado si el
+    multiplicador hubiera estado limitado entre piso y tope. No guarda nada.
+    """
+    cuerpo = request.data if isinstance(request.data, dict) else {}
+
+    zona_id = cuerpo.get("zonaId")
+    if not isinstance(zona_id, str) or not zona_id:
+        raise DatosInvalidos("Falta zonaId.")
+    desde = leer_fecha(cuerpo.get("desde")) if isinstance(cuerpo.get("desde"), str) else None
+    hasta = leer_fecha(cuerpo.get("hasta")) if isinstance(cuerpo.get("hasta"), str) else None
+    if desde is None or hasta is None:
+        raise DatosInvalidos(
+            "Hay que indicar desde y hasta en ISO-8601 con zona horaria (por ejemplo 2026-11-01T00:00:00Z)."
+        )
+    if desde >= hasta:
+        raise DatosInvalidos("desde tiene que ser anterior a hasta.")
+
+    piso = leer_multiplicador(cuerpo, "piso")
+    tope = leer_multiplicador(cuerpo, "tope")
+    if piso is None and tope is None:
+        raise DatosInvalidos("Hay que indicar al menos piso o tope.")
+    if piso is not None and tope is not None and piso > tope:
+        raise DatosInvalidos("piso no puede ser mayor que tope.")
+
+    viajes = crear_cliente_node().viajes_finalizados(
+        zona_id, desde.isoformat(), hasta.isoformat()
+    )
+    resultado = simular_regla(viajes, piso, tope)
+
+    return Response(
+        {
+            "zonaId": zona_id,
+            "desde": fecha_iso(desde),
+            "hasta": fecha_iso(hasta),
+            "regla": {
+                "piso": None if piso is None else format(piso, ".2f"),
+                "tope": None if tope is None else format(tope, ".2f"),
+            },
+            **resultado,
+        }
+    )
