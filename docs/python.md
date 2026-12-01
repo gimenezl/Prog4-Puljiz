@@ -57,15 +57,14 @@ sequenceDiagram
   Python.
 - La consulta de Node a Python **no** vuelve a llamar a Node: lee lo guardado. Así
   no hay una cadena circular de pedidos.
-- Los dos se levantan con Docker Compose (un servicio `reportes` nuevo en
-  `compose.yaml`).
+- Los dos se levantan con Docker Compose (servicio `reportes` en `compose.yaml`).
+  No hay `depends_on` en ningún sentido: cada uno arranca y sigue andando aunque
+  el otro esté caído.
 
-## 3. Contrato entre las dos API (propuesta)
+## 3. Contrato entre las dos API
 
-HTTP con JSON. Los nombres definitivos se acuerdan en `docs/api.md` antes de
-programar. **El lado Node ya está implementado** (§3.1 y §3.3, detalle en
-`docs/api.md` §5.10); los endpoints de Python de §3.2 siguen pendientes, salvo
-`/health`.
+HTTP con JSON. Los dos lados están implementados: el de Node está detallado en
+`docs/api.md` §5.10 y el de Python en [`reportes/README.md`](../reportes/README.md).
 
 ### 3.1 Node.js → expone para Python
 
@@ -86,7 +85,7 @@ programar. **El lado Node ya está implementado** (§3.1 y §3.3, detalle en
       "finalizadoEn": "2026-11-02T14:10:00Z",
       "duracionS": 840,
       "tarifaFinalCentavos": 297500,
-      "multiplicador": "1.25"
+      "multiplicador": "1.2500"
     }
   ]
 }
@@ -129,8 +128,8 @@ devuelve **503** con un mensaje claro. El resto de la API no se ve afectado.
 
 - **Credencial de servicio** por variable de entorno en cada servicio (por ejemplo
   `REPORTES_SERVICE_TOKEN` en los dos `.env`), nunca en el código ni en el repositorio.
-- **Tiempo máximo de espera** en cada llamada (valor inicial a configurar, por
-  ejemplo 3 segundos).
+- **Tiempo máximo de espera** en cada llamada: 3 segundos en los dos sentidos
+  (`REPORTES_TIMEOUT_MS` en Node, `REPORTES_NODE_TIMEOUT_S` en Python).
 - **Node no depende de Python**: si Python está caído, pedir y asignar viajes sigue
   funcionando. Se prueba deteniendo el contenedor de Python.
 - **Sin datos personales** en el endpoint de integración.
@@ -140,7 +139,7 @@ devuelve **503** con un mensaje claro. El resto de la API no se ve afectado.
 
 ## 5. Tecnología de la parte Python
 
-Elegida al implementar (PR #12 y #13), versiones fijadas en `reportes/requirements.txt`:
+Versiones fijadas en `reportes/requirements.txt`:
 
 - Python 3.12 o posterior.
 - **Django 5.2** con **Django REST Framework 3.16** para la API. La credencial de
@@ -149,62 +148,63 @@ Elegida al implementar (PR #12 y #13), versiones fijadas en `reportes/requiremen
 - **SQLite** como base propia, a través del ORM de Django (modelo `Reporte` y sus
   migraciones). Python nunca accede a la base de Node.
 - **httpx** como cliente HTTP hacia Node, con tiempo máximo de espera.
-- **pytest** con **pytest-django** para los tests.
+- **gunicorn** para servir la API en el contenedor.
+- **pytest** con **pytest-django** para los tests (96).
 
-Estructura actual, en una carpeta propia del repositorio:
+Estructura:
 
 ```text
 reportes/
 ├── manage.py                 # comandos de Django (runserver, migrate)
+├── Dockerfile                # imagen del servicio (usuario sin privilegios)
 ├── servicio/                 # proyecto Django: settings.py, urls.py
-├── reportes_api/             # app: vistas, modelo Reporte, credencial de servicio
-│   ├── autenticacion.py
+├── reportes_api/             # vistas, modelo Reporte, credencial, cliente de Node
+│   ├── autenticacion.py      # credencial de servicio (comparación en tiempo constante)
+│   ├── cliente_node.py       # GET /integracion/... con tiempo máximo
+│   ├── servicio_reportes.py  # pide, calcula y guarda el reporte
+│   ├── errores.py            # 400 / 404 / 503 en un solo lugar
 │   ├── models.py
 │   ├── views.py
 │   └── migrations/
-├── app/
-│   └── indicadores.py        # cálculo puro de los indicadores
+├── app/                      # cálculos puros, sin Django
+│   ├── indicadores.py
+│   ├── analisis.py           # demanda por hora
+│   ├── simulador.py          # piso y tope del multiplicador
+│   └── auditoria.py
 ├── tests/
 ├── pytest.ini
 └── requirements.txt
 ```
 
-Falta agregar: el cliente HTTP hacia Node, los endpoints de reportes, el
-`Dockerfile`, el `.env.example` del servicio y su README.
+## 6. Pruebas
 
-## 6. Qué tiene que existir antes en Node.js
+```powershell
+cd reportes
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pytest -q
+```
 
-El reporte usa datos que Node todavía no tiene:
+Cubren: los indicadores (sin viajes, uno y varios), la actualización con Node
+simulado, Node caído (503 y se conserva el reporte anterior), la llamada sin
+credencial (401), el ranking, la demanda por hora, el simulador y la auditoría.
 
-- zonas de demanda y multiplicador fijado en cada viaje (RF-16, RF-17 y RF-18);
-- inicio y fin del viaje, para calcular la duración, y tarifa final (RF-12 y RF-13);
-- el endpoint de integración de la sección 3.1.
+## 7. Demostración
 
-Mientras tanto, la parte Python se puede programar y probar con **respuestas
-simuladas de Node**.
+Comprobado el 2026-12-01 con el sistema levantado por Docker Compose:
 
-## 7. Tareas
+1. `POST /reportes/zonas/{id}/actualizar` en Python: Python le pide los viajes a
+   Node por la red de Docker (`http://app:3000`), calcula y guarda el reporte.
+2. `GET /reportes/zonas/{id}` en Node, como administrador: Node se lo pide a
+   Python y lo devuelve.
+3. Con el contenedor `reportes` detenido: `/reportes` en Node responde 503,
+   `/health` sigue en 200 y un pasajero cotiza un viaje normalmente.
+4. Con Node detenido: Python responde 503 al actualizar y conserva el reporte que
+   ya tenía.
 
-1. Acordar el contrato de la sección 3 en `docs/api.md`.
-2. Crear la carpeta `reportes/` con la API, el cálculo de indicadores y SQLite.
-3. Tests de Python:
-   - cálculo de los indicadores (lista vacía, un viaje y varios viajes);
-   - actualización con respuestas simuladas de Node;
-   - Node no disponible: responde 503 y conserva el reporte anterior;
-   - consulta sin credencial de servicio: 401.
-4. En Node: endpoint de integración, adaptador HTTP hacia Python (puerto nuevo) y
-   endpoint `GET /reportes/zonas/{id}` para el administrador.
-5. Servicio `reportes` en `compose.yaml` y documentación de arranque en el README.
-
-## 8. Demostración
-
-1. Levantar todo con Docker Compose y preparar una zona con dos o tres viajes
-   finalizados.
-2. Pedir a Python que actualice el reporte de esa zona y verificar en los logs que
-   consultó a Node.
-3. Consultar el reporte desde Node y comprobar los valores.
-4. Detener el contenedor de Python: el reporte en Node responde 503 y el flujo de
-   viajes sigue funcionando.
+La escena 8 de `pnpm demo` (README, sección «Demo») hace los pasos 1 y 2 con el
+historial de la demo. Con 200 000 viajes en 30 días, la actualización tarda unos
+2,2 s, cerca del tiempo máximo de 3 s: si el historial crece, conviene paginar.
 
 ## 9. Análisis ampliado
 

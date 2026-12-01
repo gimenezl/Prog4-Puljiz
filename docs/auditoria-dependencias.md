@@ -1,76 +1,72 @@
 # Auditoría de dependencias
 
-- **Fecha:** 12 de noviembre de 2026.
-- **Proyecto:** `Prog4-Puljiz`.
-- **Gestor de paquetes:** pnpm 12.16.1, con `pnpm-lock.yaml` versionado.
-- **Alcance:** dependencias de producción y de desarrollo.
+- **Fecha:** 1 de diciembre de 2026 (la anterior, del 12 de noviembre, solo cubría Node).
+- **Alcance:** dependencias de Node (producción y desarrollo) y del servicio Python.
+- **Resultado:** sin vulnerabilidades conocidas en ninguno de los dos, después de
+  las correcciones de la sección 3.
 
-## 1. Comandos ejecutados
+## 1. Comandos
 
-El proyecto usa pnpm. Por eso `npm audit` no es aplicable: no existe
-`package-lock.json` y npm responde `ENOLOCK`. El comando equivalente es:
+El proyecto usa pnpm, así que `npm audit` no aplica (no hay `package-lock.json`).
 
-```bash
-pnpm audit --prod   # dependencias que se despliegan
-pnpm audit          # incluye devDependencies (ESLint, Prettier, etc.)
+```powershell
+pnpm audit --prod          # dependencias que van a producción
+pnpm audit                 # incluye las de desarrollo (ESLint, Prettier…)
+
+cd reportes
+python -m pip install pip-audit
+python -m pip_audit -r requirements.txt
 ```
 
-## 2. Resultado de producción
+## 2. Hallazgos
+
+| Dónde | Paquete | Severidad | Aviso | Alcance real |
+|---|---|---|---|---|
+| Python | `djangorestframework` 3.16.1 | Alta | CVE-2026-114138 | **Explotable sin credencial.** DRF negocia el contenido (lee `Accept`) antes de autenticar, y un `Accept` armado a propósito tarda un tiempo cuadrático en procesarse: denegación de servicio del servicio de reportes. |
+| Python | `djangorestframework` 3.16.1 | Alta | CVE-2026-114136, PYSEC-2026-3827 | Un cuerpo comprimido puede saltar `DATA_UPLOAD_MAX_MEMORY_SIZE`. Acá el cuerpo se lee después de autenticar, así que haría falta la credencial de servicio. |
+| Python | `djangorestframework` 3.16.1 | Media | PYSEC-2026-3828, CVE-2026-114137 | `AdminRenderer` y `TokenProxy`. El servicio no usa ninguno de los dos. |
+| Node (desarrollo) | `cross-spawn` 7.0.6 | Crítica | GHSA-ghv9-86vm-4v8m | Inyección de comandos en Windows al ejecutar archivos `.bat`. Entra solo por ESLint; no llega a la imagen de producción ni a la API. |
+| Node (desarrollo) | `minimatch` 10.2.6 | Moderada | GHSA-g3hv-75wg-m249 | Denegación de servicio con patrones glob armados. Entra solo por ESLint, con patrones de la configuración versionada. |
+
+`pnpm audit --prod` ya estaba limpio: **ninguna dependencia de producción de Node
+tenía avisos**.
+
+## 3. Correcciones
+
+- **Python:** `djangorestframework` pasa de `3.16.*` a `3.18.*` en
+  `reportes/requirements.txt` (queda 3.18.3, compatible con Django 5.2). Los 96
+  tests de Python pasan sin cambios.
+- **Node:** `pnpm-workspace.yaml` fuerza `cross-spawn >=7.1.0` y
+  `minimatch >=11.0.1` (`overrides`). Desde pnpm 10 esa configuración va en ese
+  archivo y no en `package.json`. ESLint funciona igual. El `Dockerfile` copia
+  también `pnpm-workspace.yaml`, porque el lockfile registra los overrides y la
+  instalación con `--frozen-lockfile` los exige.
+
+Resultado después de corregir:
 
 ```text
 $ pnpm audit --prod
 No known vulnerabilities found
-```
-
-No hay vulnerabilidades conocidas en las dependencias que se instalan en
-producción.
-
-## 3. Resultado completo
-
-```text
 $ pnpm audit
-1 vulnerabilities found
-Severity: 1 moderate
+No known vulnerabilities found
+$ python -m pip_audit -r requirements.txt
+No known vulnerabilities found
 ```
 
-| Severidad | Paquete | Versión | Aviso | Ruta |
-|---|---|---|---|---|
-| Moderada | `minimatch` | 10.2.6 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | `eslint -> minimatch` |
+## 4. Revisión de código complementaria
 
-La versión vulnerable es `>=7.0.0 <11.0.1`; la corregida es `>=11.0.1`.
+Además del análisis automático se revisó que:
 
-## 4. Justificación
+- las consultas SQL usen parámetros (`$1`, `$2`, …) y nunca interpolen valores;
+- las contraseñas se guarden con bcrypt y nunca en texto plano;
+- los errores 500 no expongan stack traces ni mensajes internos;
+- los cuerpos y las consultas HTTP se validen con esquemas Zod estrictos;
+- las claves de idempotencia y los cobros tengan restricciones únicas en la base;
+- las credenciales de servicio se comparen en tiempo constante, en Node y en Python;
+- el contenedor de Python corra con un usuario sin privilegios.
 
-El único hallazgo es **moderado y exclusivamente de desarrollo**:
+## 5. Conclusión
 
-- `minimatch` entra por `eslint`, una `devDependency` que no se copia a la
-  imagen de producción (`pnpm install --prod` no la incluye).
-- El aviso describe una denegación de servicio al procesar patrones glob
-  manipulados. En este proyecto los patrones provienen de la configuración de
-  lint versionada, no de entrada de usuarios ni de la API.
-- No hay una ruta de ejecución desde HTTP hacia `minimatch`.
-- No existen hallazgos **altos** ni **críticos**, ni en producción ni en
-  desarrollo.
-
-Por lo tanto, el hallazgo no bloquea la entrega y queda registrado como deuda
-técnica de desarrollo. Se debe actualizar ESLint o forzar `minimatch >=11.0.1`
-cuando la versión de ESLint utilizada sea compatible, y volver a ejecutar
-`pnpm audit`.
-
-## 5. Revisión de código complementaria
-
-Además del análisis automático se revisó:
-
-- que las consultas SQL usen parámetros (`$1`, `$2`, …) y no interpolación de
-  valores;
-- que las contraseñas se guarden con bcrypt y nunca en texto plano;
-- que los errores 500 no expongan stack traces ni mensajes internos;
-- que los cuerpos HTTP se validen con esquemas Zod estrictos;
-- que las claves de idempotencia y los cobros tengan restricciones únicas en la
-  base de datos.
-
-## 6. Conclusión
-
-**No hay vulnerabilidades altas ni críticas sin justificar.** El único aviso es
-moderado, de desarrollo y sin exposición en producción. El resultado de
-producción es limpio (`No known vulnerabilities found`).
+No quedan vulnerabilidades conocidas. El único hallazgo explotable en este sistema
+era la denegación de servicio de DRF sobre el servicio de reportes, y quedó
+corregido con la actualización.
