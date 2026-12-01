@@ -40,6 +40,9 @@ REPORTES_SERVICE_TOKEN = os.environ.get('REPORTES_SERVICE_TOKEN', '')
 REPORTES_NODE_URL = os.environ.get('REPORTES_NODE_URL', 'http://localhost:3000')
 REPORTES_NODE_TIMEOUT_S = float(os.environ.get('REPORTES_NODE_TIMEOUT_S', '3'))
 
+# Zona horaria con la que se agrupan los viajes por hora del día.
+REPORTES_ZONA_HORARIA = os.environ.get('REPORTES_ZONA_HORARIA', 'America/Argentina/Buenos_Aires')
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -147,4 +150,6 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    # Traduce los errores del servicio (Node caído, rango inválido) a respuestas HTTP.
+    'EXCEPTION_HANDLER': 'reportes_api.errores.manejador_de_excepciones',
 }

@@ -205,3 +205,39 @@ simuladas de Node**.
 3. Consultar el reporte desde Node y comprobar los valores.
 4. Detener el contenedor de Python: el reporte en Node responde 503 y el flujo de
    viajes sigue funcionando.
+
+## 9. Análisis ampliado
+
+Además del reporte por zona, el servicio ofrece consultas de análisis. Todas
+exigen la credencial de servicio (`Authorization: Bearer ...`) y responden 401
+sin ella. Los errores usan el mismo formato `{"error": {"codigo", "mensaje"}}`.
+
+### 9.1 Ranking de zonas
+
+`GET /reportes/zonas?orden=recaudacion|multiplicador`
+
+Ordena los reportes que ya están guardados. No llama a Node, así que solo
+compara las zonas que tienen un reporte calculado, cada una con su propio
+período (`desde` y `hasta` van en cada fila).
+
+- `recaudacion` (por defecto): mayor suma de tarifas primero.
+- `multiplicador`: mayor porcentaje de viajes con multiplicador primero; las
+  zonas sin viajes quedan al final.
+- Si hay empate, desempata el id de la zona. Un `orden` desconocido responde 400.
+
+Cada fila trae `posicion`, `zonaId`, `viajesFinalizados`,
+`sumaTarifasCentavos`, `porcentajeConMultiplicador`, `desde`, `hasta` y
+`calculadoEn`.
+
+### 9.2 Demanda por hora
+
+`GET /reportes/zonas/{zonaId}/demanda-por-hora?desde=...&hasta=...`
+
+Pide a Node los viajes finalizados de la zona y los agrupa por hora del día.
+Devuelve siempre 24 franjas (de 0 a 23), aunque no haya viajes en alguna. Cada
+franja trae `hora`, `viajesFinalizados`, `sumaTarifasCentavos` y
+`multiplicadorPromedio`. La hora se calcula en la zona horaria del servicio
+(`REPORTES_ZONA_HORARIA`, por defecto `America/Argentina/Buenos_Aires`), que va
+en el campo `zonaHoraria` de la respuesta. Las fechas llevan zona horaria (`Z` o
+`±hh:mm`); un rango inválido responde 400, una zona inexistente 404 y Node caído
+503.
