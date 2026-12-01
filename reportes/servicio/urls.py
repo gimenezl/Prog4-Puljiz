@@ -17,7 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from reportes_api.views import actualizar, consultar, demanda_por_hora, health, ranking
+from reportes_api.views import actualizar, consultar, demanda_por_hora, health, ranking, simular
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -28,4 +28,6 @@ urlpatterns = [
     path('reportes/zonas/<str:zona_id>/actualizar', actualizar),
     path('reportes/zonas/<str:zona_id>/demanda-por-hora', demanda_por_hora),
     path('reportes/zonas/<str:zona_id>', consultar),
+    # Simulador de reglas del multiplicador (what-if sobre viajes reales).
+    path('simulaciones/regla-multiplicador', simular),
 ]
