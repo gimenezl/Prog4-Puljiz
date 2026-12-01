@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from app.analisis import calcular_demanda_por_hora
+from app.auditoria import auditar_viajes
 from app.simulador import simular_regla
 
 from .cliente_node import crear_cliente_node
@@ -208,5 +209,36 @@ def simular(request):
                 "tope": None if tope is None else format(tope, ".2f"),
             },
             **resultado,
+        }
+    )
+
+
+@api_view(["GET"])
+def auditoria_precios(request):
+    """GET /auditoria/precios?zonaId=...&desde=...&hasta=...
+
+    Pide a Node los viajes finalizados de la zona y señala los que tienen datos
+    de precio sospechosos: multiplicador fuera de los límites configurados,
+    tarifa o duración no positivas. Solo informa: no corrige ni guarda nada.
+    """
+    zona_id = request.query_params.get("zonaId")
+    if not zona_id:
+        raise DatosInvalidos("Falta zonaId.")
+    desde, hasta = leer_rango(request)
+
+    minimo = Decimal(settings.REPORTES_MULTIPLICADOR_MIN)
+    maximo = Decimal(settings.REPORTES_MULTIPLICADOR_MAX)
+
+    viajes = crear_cliente_node().viajes_finalizados(
+        zona_id, desde.isoformat(), hasta.isoformat()
+    )
+
+    return Response(
+        {
+            "zonaId": zona_id,
+            "desde": fecha_iso(desde),
+            "hasta": fecha_iso(hasta),
+            "limitesMultiplicador": {"minimo": format(minimo, ".2f"), "maximo": format(maximo, ".2f")},
+            **auditar_viajes(viajes, minimo, maximo),
         }
     )
