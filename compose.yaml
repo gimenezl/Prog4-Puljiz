@@ -41,7 +41,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-cambiar-este-secreto-de-desarrollo-de-al-menos-32-caracteres}
       # Servicio de reportes Python (ADR-0007). Si no responde, solo falla
       # GET /reportes/zonas/{id} con 503; el resto de la API sigue andando.
-      REPORTES_URL: ${REPORTES_URL:-http://reportes:8000}
+      # Dentro de Compose, Node siempre encuentra a Python por el nombre del servicio.
+      REPORTES_URL: http://reportes:8000
       REPORTES_SERVICE_TOKEN: ${REPORTES_SERVICE_TOKEN:-credencial-de-servicio-de-desarrollo-de-32-caracteres}
     ports:
       - '${APP_PORT:-3000}:3000'
@@ -58,5 +59,40 @@ services:
       retries: 5
       start_period: 20s
 
+  # Servicio Python de reportes (ADR-0007). Node no depende de él: no hay
+  # depends_on en ninguno de los dos sentidos, y si se detiene, el resto de la
+  # API sigue andando.
+  reportes:
+    build:
+      context: ./reportes
+      dockerfile: Dockerfile
+    container_name: prog4-puljiz-reportes
+    restart: unless-stopped
+    environment:
+      REPORTES_DEBUG: 'false'
+      REPORTES_ALLOWED_HOSTS: reportes,localhost,127.0.0.1
+      REPORTES_SECRET_KEY: ${REPORTES_SECRET_KEY:-clave-solo-para-desarrollo-cambiar-en-produccion}
+      REPORTES_SERVICE_TOKEN: ${REPORTES_SERVICE_TOKEN:-credencial-de-servicio-de-desarrollo-de-32-caracteres}
+      REPORTES_NODE_URL: http://app:3000
+      REPORTES_NODE_TIMEOUT_S: '3'
+      REPORTES_DB_PATH: /data/db.sqlite3
+    volumes:
+      - reportes_data:/data
+    ports:
+      - '${REPORTES_PORT:-8000}:8000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 volumes:
   pgdata:
+  reportes_data:

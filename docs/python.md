@@ -5,8 +5,9 @@ como un **servicio aparte**, con su propio código, base y tests, que se comunic
 con el backend de Node.js **solamente por API HTTP**. La decisión y sus
 alternativas están en [ADR-0007](adr/0007-servicio-python-integrado-por-http.md).
 
-> Estado: **planificado**. Todavía no hay código Python. Este documento fija el
-> alcance y el contrato para empezar.
+> Estado: **implementado**. El servicio está en `reportes/` (Django + Django REST
+> Framework) y se levanta junto con Node con Docker Compose. Cómo correrlo y
+> probarlo: [`reportes/README.md`](../reportes/README.md).
 
 ## 1. Qué hace y qué no hace
 
