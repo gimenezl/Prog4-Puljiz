@@ -17,13 +17,14 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from reportes_api.views import actualizar, consultar, demanda_por_hora, health
+from reportes_api.views import actualizar, consultar, demanda_por_hora, health, ranking
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     # GET /health: el servicio responde que está vivo.
     path('health', health),
     # Reportes por zona (los dos exigen la credencial de servicio).
+    path('reportes/zonas', ranking),
     path('reportes/zonas/<str:zona_id>/actualizar', actualizar),
     path('reportes/zonas/<str:zona_id>/demanda-por-hora', demanda_por_hora),
     path('reportes/zonas/<str:zona_id>', consultar),

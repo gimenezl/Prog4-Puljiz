@@ -1,6 +1,7 @@
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db.models import F
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -12,7 +13,7 @@ from rest_framework.response import Response
 from app.analisis import calcular_demanda_por_hora
 
 from .cliente_node import crear_cliente_node
-from .errores import error
+from .errores import DatosInvalidos, error
 from .models import Reporte
 from .rangos import leer_rango
 from .servicio_reportes import actualizar_reporte
@@ -103,3 +104,40 @@ def demanda_por_hora(request, zona_id):
             "franjas": calcular_demanda_por_hora(viajes, ZoneInfo(nombre_zona_horaria)),
         }
     )
+
+
+# Cómo se ordena cada ranking. Si hay empate, desempata el id de la zona.
+ORDENES_DE_RANKING = {
+    "recaudacion": [F("suma_tarifas_centavos").desc(), "zona_id"],
+    "multiplicador": [F("porcentaje_con_multiplicador").desc(nulls_last=True), "zona_id"],
+}
+
+
+@api_view(["GET"])
+def ranking(request):
+    """GET /reportes/zonas?orden=recaudacion|multiplicador
+
+    Ordena los reportes ya guardados: por recaudación (suma de tarifas) o por
+    porcentaje de viajes con multiplicador. No llama a Node: compara las zonas
+    que ya tienen un reporte calculado, cada una con su propio período.
+    """
+    orden = request.query_params.get("orden", "recaudacion")
+    if orden not in ORDENES_DE_RANKING:
+        raise DatosInvalidos("orden tiene que ser recaudacion o multiplicador.")
+
+    reportes = Reporte.objects.order_by(*ORDENES_DE_RANKING[orden])
+
+    zonas = [
+        {
+            "posicion": posicion,
+            "zonaId": reporte.zona_id,
+            "viajesFinalizados": reporte.viajes_finalizados,
+            "sumaTarifasCentavos": reporte.suma_tarifas_centavos,
+            "porcentajeConMultiplicador": reporte.porcentaje_con_multiplicador,
+            "desde": fecha_iso(reporte.desde),
+            "hasta": fecha_iso(reporte.hasta),
+            "calculadoEn": fecha_iso(reporte.calculado_en),
+        }
+        for posicion, reporte in enumerate(reportes, start=1)
+    ]
+    return Response({"orden": orden, "zonas": zonas})
