@@ -146,4 +146,6 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    # Traduce los errores del servicio (Node caído, rango inválido) a respuestas HTTP.
+    'EXCEPTION_HANDLER': 'reportes_api.errores.manejador_de_excepciones',
 }
