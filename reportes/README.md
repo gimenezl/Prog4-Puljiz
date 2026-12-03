@@ -1,10 +1,12 @@
-# Servicio de reportes (Python)
+# Servicio Python: reportes y alertas
 
 Servicio aparte, hecho con **Django 5.2 y Django REST Framework**, que calcula un
 reporte del precio dinámico por zona: viajes finalizados, suma de tarifas,
 duración promedio, multiplicador promedio y porcentaje de viajes con
-multiplicador mayor que 1. Se comunica con el backend de Node **solo por HTTP**
-y tiene su propia base SQLite. El contrato completo está en
+multiplicador mayor que 1. Además ofrece análisis de los viajes (ranking,
+demanda por hora, simulador de reglas, auditoría de precios) y **alertas de
+precio** con estado de revisión. Se comunica con el backend de Node **solo por
+HTTP** y tiene su propia base SQLite. El contrato completo está en
 [`docs/python.md`](../docs/python.md) y la decisión en
 [ADR-0007](../docs/adr/0007-servicio-python-integrado-por-http.md).
 
@@ -29,6 +31,15 @@ el resto de la API sigue funcionando.
 | `GET /health` | No | Indica que el servicio está vivo. |
 | `POST /reportes/zonas/{zonaId}/actualizar?desde&hasta` | Sí | Calcula y guarda el reporte. `200`, `400` (rango inválido), `404` (zona inexistente), `503` (Node no responde). |
 | `GET /reportes/zonas/{zonaId}` | Sí | Devuelve el último reporte guardado. `404` si nunca se calculó. |
+| `GET /reportes/zonas?orden=recaudacion\|multiplicador` | Sí | Ranking de las zonas con reporte guardado. `400` si el orden es desconocido. |
+| `GET /reportes/zonas/{zonaId}/demanda-por-hora?desde&hasta` | Sí | Viajes, recaudación y multiplicador promedio por hora del día (24 franjas). |
+| `POST /simulaciones/regla-multiplicador` | Sí | Cuánto se habría recaudado con un piso y un tope del multiplicador. No guarda nada. |
+| `GET /auditoria/precios?zonaId&desde&hasta` | Sí | Viajes con datos de precio sospechosos. Solo informa. |
+| `POST /alertas/escanear` | Sí | Audita una zona y guarda una alerta `ABIERTA` por cada anomalía nueva, sin duplicar. |
+| `GET /alertas?estado&zonaId` | Sí | Lista las alertas, las más nuevas primero. |
+| `POST /alertas/{id}/revisar` | Sí | Pasa una alerta a `REVISADA` con una nota, una sola vez (`404` si no existe, `409` si ya estaba revisada). |
+
+El detalle de los análisis y de las alertas está en [`docs/python.md`](../docs/python.md), §9.
 
 La credencial se manda como `Authorization: Bearer <REPORTES_SERVICE_TOKEN>`. Sin
 ella, o con una incorrecta, responde `401`. Si el servicio no tiene token
@@ -42,6 +53,9 @@ configurado, rechaza todo (falla cerrado). `desde` y `hasta` van en ISO-8601
 | `REPORTES_SERVICE_TOKEN` | Credencial compartida con Node (mínimo 32 caracteres en Node). | vacío: rechaza todo |
 | `REPORTES_NODE_URL` | URL de la API de Node. | `http://localhost:3000` |
 | `REPORTES_NODE_TIMEOUT_S` | Segundos máximos de espera a Node. | `3` |
+| `REPORTES_ZONA_HORARIA` | Zona horaria para agrupar por hora del día. | `America/Argentina/Buenos_Aires` |
+| `REPORTES_MULTIPLICADOR_MIN` | Piso del multiplicador que usa la auditoría y las alertas. | `1.00` |
+| `REPORTES_MULTIPLICADOR_MAX` | Tope del multiplicador que usa la auditoría y las alertas. | `2.00` |
 | `REPORTES_DB_PATH` | Ruta del archivo SQLite. | `db.sqlite3` junto a `manage.py` |
 | `REPORTES_SECRET_KEY` | Clave interna de Django. | valor de desarrollo |
 | `REPORTES_DEBUG` | `true` activa el modo debug de Django. | `true` |
@@ -82,8 +96,8 @@ python -m pytest -q
 
 Los tests no necesitan Node: el cliente HTTP se prueba con una red falsa y los
 endpoints con un Node simulado. Cubren el cálculo de indicadores, la credencial
-de servicio, el modelo, el cliente hacia Node y los dos endpoints, incluido el
-caso de Node caído.
+de servicio, el modelo, el cliente hacia Node y los endpoints (reportes, análisis y
+alertas), incluido el caso de Node caído. Son 128 tests.
 
 ## Recorrido completo (demo)
 
@@ -115,8 +129,12 @@ reportes/
 │   ├── cliente_node.py     # llamadas HTTP a Node
 │   ├── servicio_reportes.py# pide los viajes, calcula y guarda
 │   ├── models.py           # Reporte (una fila por zona)
-│   └── views.py            # /health y los dos endpoints
-├── app/indicadores.py      # cálculo puro de los indicadores
+│   └── views.py            # /health, reportes y análisis
+├── alertas/                # app aparte: alertas de precio con estados
+│   ├── models.py           # Alerta (ABIERTA / REVISADA)
+│   ├── logica.py           # escanear una zona y revisar una alerta
+│   └── views.py            # los tres endpoints de /alertas
+├── app/                    # cálculos puros, sin Django (indicadores, análisis, simulador, auditoría)
 ├── tests/
 ├── Dockerfile
 └── requirements.txt

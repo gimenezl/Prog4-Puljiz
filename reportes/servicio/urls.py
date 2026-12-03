@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
+from alertas.views import escanear, listar, revisar
 from reportes_api.views import actualizar, auditoria_precios, consultar, demanda_por_hora, health, ranking, simular
 
 urlpatterns = [
@@ -32,4 +33,8 @@ urlpatterns = [
     path('simulaciones/regla-multiplicador', simular),
     # Auditoría de precios: viajes con datos sospechosos.
     path('auditoria/precios', auditoria_precios),
+    # Alertas de precio: anomalías detectadas, con estado de revisión.
+    path('alertas/escanear', escanear),
+    path('alertas', listar),
+    path('alertas/<int:alerta_id>/revisar', revisar),
 ]
