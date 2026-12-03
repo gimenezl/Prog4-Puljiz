@@ -1,4 +1,4 @@
-# Parte Python — Servicio de reportes de precio dinámico
+# Parte Python — Reportes y alertas de precio dinámico
 
 La cátedra pide que una parte del proyecto esté hecha en Python. La vamos a hacer
 como un **servicio aparte**, con su propio código, base y tests, que se comunica
@@ -149,7 +149,7 @@ Versiones fijadas en `reportes/requirements.txt`:
   migraciones). Python nunca accede a la base de Node.
 - **httpx** como cliente HTTP hacia Node, con tiempo máximo de espera.
 - **gunicorn** para servir la API en el contenedor.
-- **pytest** con **pytest-django** para los tests (96).
+- **pytest** con **pytest-django** para los tests (128).
 
 Estructura:
 
@@ -165,6 +165,11 @@ reportes/
 │   ├── errores.py            # 400 / 404 / 503 en un solo lugar
 │   ├── models.py
 │   ├── views.py
+│   └── migrations/
+├── alertas/                  # app aparte: alertas de precio con estados
+│   ├── models.py             # Alerta (ABIERTA / REVISADA)
+│   ├── logica.py             # escanear una zona y revisar una alerta
+│   ├── views.py              # los tres endpoints de /alertas
 │   └── migrations/
 ├── app/                      # cálculos puros, sin Django
 │   ├── indicadores.py
@@ -187,7 +192,8 @@ python -m venv .venv
 
 Cubren: los indicadores (sin viajes, uno y varios), la actualización con Node
 simulado, Node caído (503 y se conserva el reporte anterior), la llamada sin
-credencial (401), el ranking, la demanda por hora, el simulador y la auditoría.
+credencial (401), el ranking, la demanda por hora, el simulador, la auditoría y
+las alertas.
 
 ## 7. Demostración
 
@@ -298,3 +304,61 @@ La respuesta trae `limitesMultiplicador`, `viajesRevisados`, `viajesConAnomalias
 un `resumen` con la cantidad por tipo y la lista `anomalias`, donde cada elemento
 tiene `viajeId`, `tipo` y `detalle`. Sin `zonaId` o con fechas inválidas responde
 400, zona inexistente 404 y Node caído 503.
+
+### 9.5 Alertas de precio
+
+La auditoría (§9.4) solo informa: cada vez que se la consulta, vuelve a calcular y no
+recuerda nada. Las **alertas** son lo que la completa: guardan cada anomalía como un
+registro con estado, para que una persona la revise una sola vez y quede constancia.
+Viven en una app aparte del servicio, `alertas/`, con su propio modelo (`Alerta`).
+Todas las rutas exigen la credencial de servicio.
+
+**Ciclo de vida.** Una alerta nace `ABIERTA` y pasa a `REVISADA` cuando alguien la
+revisa y deja una nota. No vuelve atrás: revisarla de nuevo responde 409.
+
+**Sin duplicados.** Hay una sola alerta por viaje y tipo de anomalía (restricción
+única en la base). Escanear dos veces el mismo período no crea alertas repetidas, y
+una alerta ya revisada no se reabre.
+
+#### `POST /alertas/escanear`
+
+Cuerpo: `{"zonaId", "desde", "hasta"}` (fechas en ISO-8601 con zona horaria).
+
+Pide a Node los viajes finalizados de la zona, les aplica la auditoría de §9.4 (con los
+mismos límites `REPORTES_MULTIPLICADOR_MIN` y `REPORTES_MULTIPLICADOR_MAX`) y guarda
+una alerta `ABIERTA` por cada anomalía nueva. Todo se guarda en una sola transacción:
+o se guardan todas o ninguna. Si Node no responde (503), no se guarda nada.
+
+La respuesta trae `viajesRevisados`, `anomaliasEncontradas`, `alertasNuevas`,
+`alertasYaExistentes` y `anomaliasSinIdDeViaje`. Esta última cuenta las anomalías de
+datos a las que no se les pudo leer el id del viaje: se cuentan pero no se guardan,
+porque una alerta tiene que poder atarse a un viaje.
+
+#### `GET /alertas?estado=ABIERTA|REVISADA&zonaId=...`
+
+Lista las alertas, las más nuevas primero, con un máximo de 200 por respuesta. Los dos
+filtros son opcionales; un `estado` desconocido responde 400. La respuesta es
+`{"cantidad", "alertas": [...]}` y cada alerta trae `id`, `viajeId`, `zonaId`, `tipo`
+(los mismos de §9.4), `detalle`, `estado`, `detectadaEn`, `revisadaEn` (null si sigue
+abierta) y `nota`.
+
+#### `POST /alertas/{id}/revisar`
+
+Cuerpo: `{"nota"}`, un texto obligatorio de hasta 500 caracteres. Pasa la alerta a
+`REVISADA`, guarda la nota y la fecha de revisión y devuelve la alerta actualizada.
+Responde 400 si la nota falta o es inválida, 404 si la alerta no existe y 409
+(`ALERTA_YA_REVISADA`) si ya estaba revisada.
+
+La actualización es un único `UPDATE ... WHERE estado = 'ABIERTA'`: si dos personas
+revisan la misma alerta a la vez, una sola gana y la otra recibe 409, sin pisar la
+nota de la primera.
+
+#### Por qué así
+
+- **Una app aparte** porque no es un reporte: no calcula números para mirar, sino que
+  guarda un estado que cambia. Mantenerla separada de `reportes_api` deja claro qué
+  hace cada parte.
+- **No reabre alertas revisadas** y **no duplica**, para que escanear sea seguro de
+  repetir (por ejemplo, desde un proceso programado).
+- **Node sigue siendo la fuente de los viajes**: Python solo guarda la alerta, no
+  corrige ni modifica ningún precio.
