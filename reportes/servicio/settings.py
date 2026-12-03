@@ -56,6 +56,8 @@ INSTALLED_APPS = [
     'rest_framework',
     # Nuestra app: acá viven los endpoints del servicio de reportes.
     'reportes_api',
+    # Alertas de precio: detecta anomalías y guarda su estado de revisión.
+    'alertas',
 ]
 
 MIDDLEWARE = [
