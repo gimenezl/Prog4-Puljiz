@@ -18,7 +18,7 @@ from app.simulador import simular_regla
 from .cliente_node import crear_cliente_node
 from .errores import DatosInvalidos, error
 from .models import Reporte
-from .rangos import leer_fecha, leer_rango
+from .rangos import leer_rango, leer_zona_y_rango
 from .servicio_reportes import actualizar_reporte
 
 
@@ -174,18 +174,7 @@ def simular(request):
     multiplicador hubiera estado limitado entre piso y tope. No guarda nada.
     """
     cuerpo = request.data if isinstance(request.data, dict) else {}
-
-    zona_id = cuerpo.get("zonaId")
-    if not isinstance(zona_id, str) or not zona_id:
-        raise DatosInvalidos("Falta zonaId.")
-    desde = leer_fecha(cuerpo.get("desde")) if isinstance(cuerpo.get("desde"), str) else None
-    hasta = leer_fecha(cuerpo.get("hasta")) if isinstance(cuerpo.get("hasta"), str) else None
-    if desde is None or hasta is None:
-        raise DatosInvalidos(
-            "Hay que indicar desde y hasta en ISO-8601 con zona horaria (por ejemplo 2026-11-01T00:00:00Z)."
-        )
-    if desde >= hasta:
-        raise DatosInvalidos("desde tiene que ser anterior a hasta.")
+    zona_id, desde, hasta = leer_zona_y_rango(cuerpo)
 
     piso = leer_multiplicador(cuerpo, "piso")
     tope = leer_multiplicador(cuerpo, "tope")
