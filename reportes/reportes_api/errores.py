@@ -2,6 +2,7 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler as manejador_por_defecto
 
 from .cliente_node import NodeNoDisponible, RangoInvalido, ZonaNoEncontrada
+from alertas.logica import AlertaNoEncontrada, AlertaYaRevisada
 
 
 class DatosInvalidos(Exception):
@@ -30,6 +31,10 @@ def manejador_de_excepciones(excepcion, contexto):
         return error(400, "DATOS_INVALIDOS", "Node rechazó el rango de fechas.")
     if isinstance(excepcion, ZonaNoEncontrada):
         return error(404, "NO_ENCONTRADO", "La zona no existe.")
+    if isinstance(excepcion, AlertaNoEncontrada):
+        return error(404, "NO_ENCONTRADO", "La alerta no existe.")
+    if isinstance(excepcion, AlertaYaRevisada):
+        return error(409, "ALERTA_YA_REVISADA", "La alerta ya fue revisada.")
     if isinstance(excepcion, NodeNoDisponible):
         return error(
             503,
