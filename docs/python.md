@@ -163,6 +163,8 @@ reportes/
 │   ├── cliente_node.py       # GET /integracion/... con tiempo máximo
 │   ├── servicio_reportes.py  # pide, calcula y guarda el reporte
 │   ├── errores.py            # 400 / 404 / 503 en un solo lugar
+│   ├── middleware.py         # id de cada pedido y log JSON por pedido
+│   ├── contexto.py           # regla del id y su almacén por pedido
 │   ├── models.py
 │   ├── views.py
 │   └── migrations/
@@ -205,6 +207,41 @@ Comprobado el 2026-12-01 con el sistema levantado por Docker Compose:
 La escena 8 de `pnpm demo` (README, sección «Demo») hace los pasos 1 y 2 con el
 historial de la demo. Con 200 000 viajes en 30 días, la actualización tarda unos
 2,2 s, cerca del tiempo máximo de 3 s: si el historial crece, conviene paginar.
+
+## 8. Trazabilidad: id de pedido y logs
+
+Node ya le pone un id a cada pedido y escribe logs JSON (`X-Request-Id`, `pino-http`).
+El servicio Python hace lo mismo con un **middleware de Django** propio,
+`IdDePedidoMiddleware` (`reportes_api/middleware.py`), y además le pasa ese id a
+Node, para poder seguir un pedido a través de los dos servicios.
+
+Qué hace con cada pedido:
+
+1. **Id.** Si el cliente manda un `X-Request-Id` con formato seguro (letras, números y
+   `. _ : -`, de 1 a 128 caracteres, el mismo patrón que valida Node), lo respeta. Si
+   falta o es inválido, genera un UUID nuevo. Un id inseguro se descarta para que no
+   se pueda inyectar texto arbitrario en los logs.
+2. **Respuesta.** Devuelve el id en el header `X-Request-Id`, también en las respuestas
+   de error (401, 404, 503...).
+3. **Log.** Al terminar escribe una línea JSON por pedido a la salida estándar (la
+   recoge Docker): `msg`, `idPedido`, `metodo`, `ruta`, `estado` y `duracionMs`. No
+   registra la query ni la credencial, y se saltea `/health`, igual que Node.
+4. **Hacia Node.** Mientras dura el pedido, el id queda guardado en una variable de
+   contexto (`contexto.py`, el equivalente al `AsyncLocalStorage` de Node). El cliente
+   que le pide los viajes a Node lo manda en el header `X-Request-Id`, y Node lo
+   adopta si es válido. Así un mismo pedido lleva el mismo id en los logs de los dos
+   servicios. Si no hay pedido en curso, no manda nada.
+
+Es el primero de la lista `MIDDLEWARE`, así envuelve a todos los demás: hasta un pedido
+que otro middleware rechaza (por ejemplo, con un host no permitido) lleva id y queda
+registrado. Lo demás de la lista es el middleware que trae Django (seguridad,
+sesiones, CSRF, autenticación, mensajes y clickjacking).
+
+Ejemplo de línea de log:
+
+```json
+{"msg": "pedido", "idPedido": "seguime-42", "metodo": "GET", "ruta": "/auditoria/precios", "estado": 200, "duracionMs": 31.4}
+```
 
 ## 9. Análisis ampliado
 
