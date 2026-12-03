@@ -59,6 +59,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Nuestro y primero de la lista: así envuelve a todos los demás y hasta los pedidos
+    # que otro middleware rechaza (host inválido, por ejemplo) llevan id y quedan en el log.
+    'reportes_api.middleware.IdDePedidoMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -158,3 +161,17 @@ REST_FRAMEWORK = {
 # mismos de la configuración inicial de Node: de 1.00 a 2.00).
 REPORTES_MULTIPLICADOR_MIN = os.environ.get('REPORTES_MULTIPLICADOR_MIN', '1.00')
 REPORTES_MULTIPLICADOR_MAX = os.environ.get('REPORTES_MULTIPLICADOR_MAX', '2.00')
+
+# Registro de pedidos: una línea JSON por pedido, tal cual, a la salida estándar
+# (así la recoge Docker). El formato lo arma IdDePedidoMiddleware.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'solo_mensaje': {'format': '%(message)s'}},
+    'handlers': {
+        'consola': {'class': 'logging.StreamHandler', 'formatter': 'solo_mensaje'},
+    },
+    'loggers': {
+        'reportes.pedidos': {'handlers': ['consola'], 'level': 'INFO'},
+    },
+}
