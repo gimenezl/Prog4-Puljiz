@@ -3,6 +3,8 @@ from urllib.parse import quote
 import httpx
 from django.conf import settings
 
+from .contexto import id_de_pedido_actual
+
 
 class NodeNoDisponible(Exception):
     """Node no respondió a tiempo, rechazó la conexión o respondió algo inválido."""
@@ -35,8 +37,17 @@ class ClienteNode:
         """Devuelve la lista de viajes de la zona entre `desde` y `hasta` (ISO-8601)."""
         ruta = f"/integracion/zonas/{quote(zona_id, safe='')}/viajes-finalizados"
 
+        # Si hay un pedido en curso, Node recibe el mismo id: así el pedido se puede
+        # seguir en los logs de los dos servicios. Node valida el formato del id.
+        cabeceras = {}
+        id_de_pedido = id_de_pedido_actual()
+        if id_de_pedido:
+            cabeceras["X-Request-Id"] = id_de_pedido
+
         try:
-            respuesta = self._http.get(ruta, params={"desde": desde, "hasta": hasta})
+            respuesta = self._http.get(
+                ruta, params={"desde": desde, "hasta": hasta}, headers=cabeceras
+            )
         except httpx.HTTPError as error:
             # Timeout, conexión rechazada, etc.
             raise NodeNoDisponible("Node no respondió.") from error

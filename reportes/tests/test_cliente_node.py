@@ -75,3 +75,33 @@ def test_respuesta_que_rompe_el_contrato_levanta_node_no_disponible():
 
     with pytest.raises(NodeNoDisponible):
         cliente.viajes_finalizados("z1", DESDE, HASTA)
+
+
+def test_manda_a_node_el_id_del_pedido_en_curso():
+    from reportes_api.contexto import fijar_id_de_pedido, olvidar_id_de_pedido
+
+    pedidos = []
+
+    def manejador(pedido):
+        pedidos.append(pedido)
+        return httpx.Response(200, json={"zonaId": "z1", "viajes": []})
+
+    token = fijar_id_de_pedido("pedido-123")
+    try:
+        cliente_con(manejador).viajes_finalizados("z1", DESDE, HASTA)
+    finally:
+        olvidar_id_de_pedido(token)
+
+    assert pedidos[0].headers["X-Request-Id"] == "pedido-123"
+
+
+def test_sin_pedido_en_curso_no_manda_el_header():
+    pedidos = []
+
+    def manejador(pedido):
+        pedidos.append(pedido)
+        return httpx.Response(200, json={"zonaId": "z1", "viajes": []})
+
+    cliente_con(manejador).viajes_finalizados("z1", DESDE, HASTA)
+
+    assert "X-Request-Id" not in pedidos[0].headers

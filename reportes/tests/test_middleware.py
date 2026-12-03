@@ -125,3 +125,36 @@ def test_hasta_un_pedido_rechazado_por_otro_middleware_lleva_id(cliente, lineas_
 
     assert respuesta.status_code == 400
     assert UUID.match(respuesta["X-Request-Id"])
+
+
+# --- el id viaja hacia Node -------------------------------------------------
+
+
+def test_el_id_del_pedido_llega_hasta_node(cliente, monkeypatch):
+    """De punta a punta: pedido a Python con un id, y Node recibe el mismo id."""
+    import httpx
+
+    from reportes_api import views
+    from reportes_api.cliente_node import ClienteNode
+
+    recibidos = []
+
+    def node_falso(pedido):
+        recibidos.append(pedido.headers.get("X-Request-Id"))
+        return httpx.Response(200, json={"zonaId": "z1", "viajes": []})
+
+    monkeypatch.setattr(
+        views,
+        "crear_cliente_node",
+        lambda: ClienteNode("http://node.test", "t", 1, httpx.MockTransport(node_falso)),
+    )
+
+    respuesta = cliente.get(
+        "/auditoria/precios?zonaId=z1&desde=2026-11-01T00:00:00Z&hasta=2026-11-08T00:00:00Z",
+        HTTP_AUTHORIZATION="Bearer token-de-prueba",
+        HTTP_X_REQUEST_ID="seguime-42",
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta["X-Request-Id"] == "seguime-42"
+    assert recibidos == ["seguime-42"]
